@@ -21,6 +21,7 @@ on:
       - OnAirTwin
       - MixBloom
       - DockBloom
+      - CueBloom
       - KeyBloom
       - TypeBloom
       - Forma Studio

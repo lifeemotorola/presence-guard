@@ -35,6 +35,18 @@ export const PRODUCTS = [
     keywords: 'workspace browser tabs grid focus organize stream',
   },
   {
+    id: 'cuebloom', name: 'CueBloom', version: '0.1.0', category: 'obs',
+    eyebrow: 'YOUR SHOW, IN FLOW', icon: 'clock', color: 'mint',
+    description: 'Keep your show on track with a private cue list, talking points, and a friendly timer.',
+    detail: 'Plan a rundown, count down or up, see what is next, and advance cues manually. CueBloom does not change OBS scenes or control your stream.',
+    compatibility: obs33,
+    note: 'Notes are unencrypted local text and may appear in screen captures. The timer starts paused after restart. The build is unsigned; test offline before going live.',
+    steps: batInstall('CueBloom'),
+    workflow: 'cuebloom-windows.yml', artifact: 'obs-cuebloom-windows-x64', asset: 'cuebloom-windows-x64.zip',
+    guide: 'cuebloom/README.md',
+    keywords: 'show rundown cue timer notes script countdown producer presenter',
+  },
+  {
     id: 'mixbloom', name: 'MixBloom', version: '0.2.0', category: 'obs',
     eyebrow: 'SOUND, SIMPLIFIED', icon: 'sliders', color: 'mint',
     description: 'A calmer way to mix, monitor, and route your OBS audio sources—all in one dock.',

@@ -43,7 +43,7 @@ async function openPage({ assets = PRODUCTS.map((product) => product.asset), sta
 
 test('catalog, search, categories and empty state work with public ZIPs', async () => {
   const { page, errors } = await openPage();
-  assert.equal(await page.locator('.tool-card').count(), 15);
+  assert.equal(await page.locator('.tool-card').count(), 16);
   assert.match(await page.locator('#download-status').innerText(), /Direct ZIPs/);
   assert.equal(await page.getByRole('link', { name: 'Download DockBloom ZIP' }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/releases/download/creator-downloads/dockbloom-windows-x64.zip');
   await page.getByRole('button', { name: /Windows apps/ }).click();
@@ -57,7 +57,7 @@ test('catalog, search, categories and empty state work with public ZIPs', async 
   assert.equal(await page.locator('.tool-card').count(), 0);
   assert.equal(await page.locator('#empty-state').isVisible(), true);
   await page.getByRole('button', { name: /Show all tools/ }).click();
-  assert.equal(await page.locator('.tool-card').count(), 15);
+  assert.equal(await page.locator('.tool-card').count(), 16);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -73,6 +73,10 @@ test('details, accurate requirements, download links, and Escape focus return', 
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('dialog').isVisible(), false);
   assert.equal(await details.evaluate((element) => document.activeElement === element), true);
+  await page.getByRole('button', { name: 'View CueBloom details' }).click();
+  assert.match(await page.locator('dialog').innerText(), /does not change OBS scenes/i);
+  assert.match(await page.locator('dialog').innerText(), /unencrypted local text/i);
+  await page.getByRole('button', { name: 'Close details' }).click();
   await page.getByRole('button', { name: 'View Forma Studio details' }).click();
   assert.match(await page.locator('dialog').innerText(), /basic face and vertex editing/i);
   assert.match(await page.locator('dialog').innerText(), /no AI, sculpting or rigging/i);
@@ -106,7 +110,8 @@ test('unavailable and partial releases show honest Actions fallbacks', async () 
   assert.match(await unavailable.page.locator('dialog').innerText(), /obs-dockbloom-windows-x64/);
   await unavailable.page.close();
   const partial = await openPage({ assets: ['dockbloom-windows-x64.zip'], date: '2030-01-01T00:00:00Z' });
-  assert.match(await partial.page.locator('#download-status').innerText(), /1 of 15/);
+  assert.match(await partial.page.locator('#download-status').innerText(), /1 of 16/);
+  assert.equal(await partial.page.getByRole('link', { name: 'Open the CueBloom build on GitHub' }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/actions/workflows/cuebloom-windows.yml');
   assert.equal(await partial.page.getByRole('link', { name: 'Open the MixBloom build on GitHub' }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/actions/workflows/mixbloom-windows.yml');
   assert.equal(await partial.page.getByRole('link', { name: 'Open the Forma Studio build on GitHub' }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/actions/workflows/forma-studio.yml');
   await partial.page.close();
@@ -115,10 +120,10 @@ test('unavailable and partial releases show honest Actions fallbacks', async () 
 test('the catalog and details meet automated accessibility checks', async () => {
   const { page } = await openPage({ status: 404 });
   const pageResults = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-  assert.deepEqual(pageResults.violations.map((violation) => violation.id), []);
+  assert.deepEqual(pageResults.violations.map((violation) => violation.id), [], JSON.stringify(pageResults.violations, null, 2));
   await page.getByRole('button', { name: 'View DockBloom details' }).click();
   const dialogResults = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-  assert.deepEqual(dialogResults.violations.map((violation) => violation.id), []);
+  assert.deepEqual(dialogResults.violations.map((violation) => violation.id), [], JSON.stringify(dialogResults.violations, null, 2));
   await page.close();
 });
 

@@ -16,6 +16,7 @@ let lastFocused = null;
 const categoryLabels = { obs: 'OBS PLUGIN', apps: 'WINDOWS APP', photoshop: 'PHOTOSHOP' };
 const iconPaths = {
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  clock: '<circle cx="12" cy="12.5" r="8"/><path d="M12 7.5v5l3.5 2M9.5 2.5h5M12 2.5v2"/>',
   sliders: '<path d="M5 4v16M12 4v16M19 4v16"/><path d="M2.5 8h5M9.5 15h5M16.5 9h5"/><circle cx="5" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="15" r="2" fill="currentColor" stroke="none"/><circle cx="19" cy="9" r="2" fill="currentColor" stroke="none"/>',
   keyboard: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7.5 15h9"/>',
   cube: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.7 8-4.7M12 12.2V21"/>',

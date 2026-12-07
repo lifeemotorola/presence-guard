@@ -15,6 +15,7 @@
 !/onair-twin
 !/mixbloom
 !/dockbloom
+!/cuebloom
 !/photoshop-export-kit
 !/photoshop-face-retouch
 !/screen-forge
@@ -60,6 +61,11 @@
 /dockbloom/build_tests
 /dockbloom/build_*
 /dockbloom/.deps
+/cuebloom/build_tests
+/cuebloom/build_*
+/cuebloom/.deps
+/cuebloom/cmake/.CMakeBuildNumber
+/cuebloom/test-results/
 /release
 
 # ScreenForge build output (the artifact is built in CI)
