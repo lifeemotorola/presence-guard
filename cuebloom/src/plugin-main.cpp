@@ -16,7 +16,7 @@ OBS_MODULE_AUTHOR("Emmanuel Suah")
 
 MODULE_EXPORT const char *obs_module_description(void)
 {
-  return "CueBloom: an operator-only rundown and cue timer for OBS Studio.";
+	return "CueBloom: an operator-only rundown and cue timer for OBS Studio.";
 }
 
 namespace {
@@ -31,84 +31,98 @@ obs_hotkey_id resetId = OBS_INVALID_HOTKEY_ID;
 // has a receiver; Qt drops it if the receiver is destroyed before delivery.
 void queueAction(void (cuebloom::CueDock::*method)())
 {
-  std::lock_guard<std::mutex> lock(dockMutex);
-  auto *target = dock;
-  if (target)
-    QMetaObject::invokeMethod(target, [target, method] { (target->*method)(); }, Qt::QueuedConnection);
+	std::lock_guard<std::mutex> lock(dockMutex);
+	auto *target = dock;
+	if (target)
+		QMetaObject::invokeMethod(target, [target, method] { (target->*method)(); }, Qt::QueuedConnection);
 }
 void toggleHotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 {
-  if (pressed) queueAction(&cuebloom::CueDock::toggleTimer);
+	if (pressed)
+		queueAction(&cuebloom::CueDock::toggleTimer);
 }
 void nextHotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 {
-  if (pressed) queueAction(&cuebloom::CueDock::nextCue);
+	if (pressed)
+		queueAction(&cuebloom::CueDock::nextCue);
 }
 void resetHotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 {
-  if (pressed) queueAction(&cuebloom::CueDock::resetTimer);
+	if (pressed)
+		queueAction(&cuebloom::CueDock::resetTimer);
 }
 void removeDock()
 {
-  bool hadDock = false;
-  {
-    std::lock_guard<std::mutex> lock(dockMutex);
-    hadDock = dock != nullptr;
-    dock = nullptr;
-  }
-  if (hadDock) obs_frontend_remove_dock(kDockId);
+	bool hadDock = false;
+	{
+		std::lock_guard<std::mutex> lock(dockMutex);
+		hadDock = dock != nullptr;
+		dock = nullptr;
+	}
+	if (hadDock)
+		obs_frontend_remove_dock(kDockId);
 }
 void frontendEvent(enum obs_frontend_event event, void *)
 {
-  if (event != OBS_FRONTEND_EVENT_EXIT) return;
-  {
-    std::lock_guard<std::mutex> lock(dockMutex);
-    if (!dock) return;
-    if (QThread::currentThread() != dock->thread()) {
-      // The receiver is protected until Qt queues the call; if it is destroyed,
-      // Qt drops the call. OBS 33 normally sends EXIT on the GUI thread.
-      QMetaObject::invokeMethod(dock, [] { removeDock(); }, Qt::QueuedConnection);
-      return;
-    }
-  }
-  removeDock();
+	if (event != OBS_FRONTEND_EVENT_EXIT)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(dockMutex);
+		if (!dock)
+			return;
+		if (QThread::currentThread() != dock->thread()) {
+			// The receiver is protected until Qt queues the call; if it is destroyed,
+			// Qt drops the call. OBS 33 normally sends EXIT on the GUI thread.
+			QMetaObject::invokeMethod(dock, [] { removeDock(); }, Qt::QueuedConnection);
+			return;
+		}
+	}
+	removeDock();
 }
 } // namespace
 
 bool obs_module_load(void)
 {
-  char *path = obs_module_config_path("rundown.json");
-  if (!path) return false;
-  const QString config = QString::fromUtf8(path);
-  bfree(path);
-  auto *created = new cuebloom::CueDock(config);
-  if (!obs_frontend_add_dock_by_id(kDockId, obs_module_text("CueBloom.DockTitle"), created)) {
-    delete created;
-    obs_log(LOG_WARNING, "could not register the CueBloom dock");
-    return false;
-  }
-  {
-    std::lock_guard<std::mutex> lock(dockMutex);
-    dock = created;
-  }
-  QObject::connect(created, &QObject::destroyed, [created] {
-    std::lock_guard<std::mutex> lock(dockMutex);
-    if (dock == created) dock = nullptr;
-  });
-  toggleId = obs_hotkey_register_frontend("cuebloom_toggle", obs_module_text("CueBloom.Hotkey.Toggle"), toggleHotkey, nullptr);
-  nextId = obs_hotkey_register_frontend("cuebloom_next", obs_module_text("CueBloom.Hotkey.Next"), nextHotkey, nullptr);
-  resetId = obs_hotkey_register_frontend("cuebloom_reset", obs_module_text("CueBloom.Hotkey.Reset"), resetHotkey, nullptr);
-  obs_frontend_add_event_callback(frontendEvent, nullptr);
-  obs_log(LOG_INFO, "loaded (version %s; operator-only rundown)", PLUGIN_VERSION);
-  return true;
+	char *path = obs_module_config_path("rundown.json");
+	if (!path)
+		return false;
+	const QString config = QString::fromUtf8(path);
+	bfree(path);
+	auto *created = new cuebloom::CueDock(config);
+	if (!obs_frontend_add_dock_by_id(kDockId, obs_module_text("CueBloom.DockTitle"), created)) {
+		delete created;
+		obs_log(LOG_WARNING, "could not register the CueBloom dock");
+		return false;
+	}
+	{
+		std::lock_guard<std::mutex> lock(dockMutex);
+		dock = created;
+	}
+	QObject::connect(created, &QObject::destroyed, [created] {
+		std::lock_guard<std::mutex> lock(dockMutex);
+		if (dock == created)
+			dock = nullptr;
+	});
+	toggleId = obs_hotkey_register_frontend("cuebloom_toggle", obs_module_text("CueBloom.Hotkey.Toggle"),
+						toggleHotkey, nullptr);
+	nextId = obs_hotkey_register_frontend("cuebloom_next", obs_module_text("CueBloom.Hotkey.Next"), nextHotkey,
+					      nullptr);
+	resetId = obs_hotkey_register_frontend("cuebloom_reset", obs_module_text("CueBloom.Hotkey.Reset"), resetHotkey,
+					       nullptr);
+	obs_frontend_add_event_callback(frontendEvent, nullptr);
+	obs_log(LOG_INFO, "loaded (version %s; operator-only rundown)", PLUGIN_VERSION);
+	return true;
 }
 
 void obs_module_unload(void)
 {
-  obs_frontend_remove_event_callback(frontendEvent, nullptr);
-  if (toggleId != OBS_INVALID_HOTKEY_ID) obs_hotkey_unregister(toggleId);
-  if (nextId != OBS_INVALID_HOTKEY_ID) obs_hotkey_unregister(nextId);
-  if (resetId != OBS_INVALID_HOTKEY_ID) obs_hotkey_unregister(resetId);
-  removeDock();
-  obs_log(LOG_INFO, "unloaded");
+	obs_frontend_remove_event_callback(frontendEvent, nullptr);
+	if (toggleId != OBS_INVALID_HOTKEY_ID)
+		obs_hotkey_unregister(toggleId);
+	if (nextId != OBS_INVALID_HOTKEY_ID)
+		obs_hotkey_unregister(nextId);
+	if (resetId != OBS_INVALID_HOTKEY_ID)
+		obs_hotkey_unregister(resetId);
+	removeDock();
+	obs_log(LOG_INFO, "unloaded");
 }

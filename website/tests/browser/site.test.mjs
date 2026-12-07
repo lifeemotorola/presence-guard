@@ -111,6 +111,7 @@ test('unavailable and partial releases show honest Actions fallbacks', async () 
   await unavailable.page.close();
   const partial = await openPage({ assets: ['dockbloom-windows-x64.zip'], date: '2030-01-01T00:00:00Z' });
   assert.match(await partial.page.locator('#download-status').innerText(), /1 of 16/);
+  assert.equal(await partial.page.getByRole('link', { name: 'Open the CueBloom build on GitHub' }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/actions/workflows/cuebloom-windows.yml');
   assert.equal(await partial.page.getByRole('link', { name: 'Open the MixBloom build on GitHub' }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/actions/workflows/mixbloom-windows.yml');
   assert.equal(await partial.page.getByRole('link', { name: 'Open the Forma Studio build on GitHub' }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/actions/workflows/forma-studio.yml');
   await partial.page.close();
@@ -119,10 +120,10 @@ test('unavailable and partial releases show honest Actions fallbacks', async () 
 test('the catalog and details meet automated accessibility checks', async () => {
   const { page } = await openPage({ status: 404 });
   const pageResults = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-  assert.deepEqual(pageResults.violations.map((violation) => violation.id), []);
+  assert.deepEqual(pageResults.violations.map((violation) => violation.id), [], JSON.stringify(pageResults.violations, null, 2));
   await page.getByRole('button', { name: 'View DockBloom details' }).click();
   const dialogResults = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-  assert.deepEqual(dialogResults.violations.map((violation) => violation.id), []);
+  assert.deepEqual(dialogResults.violations.map((violation) => violation.id), [], JSON.stringify(dialogResults.violations, null, 2));
   await page.close();
 });
 

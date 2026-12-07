@@ -20,7 +20,14 @@ if(MSVC)
 endif()
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/plugin-main.cpp src/rundown.cpp src/rundown.hpp src/storage.cpp src/storage.hpp src/cue-dock.cpp src/cue-dock.hpp
+  PRIVATE
+    src/plugin-main.cpp
+    src/rundown.cpp
+    src/rundown.hpp
+    src/storage.cpp
+    src/storage.hpp
+    src/cue-dock.cpp
+    src/cue-dock.hpp
 )
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
