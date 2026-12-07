@@ -14,6 +14,9 @@ class QTimer;
 
 namespace cuebloom {
 
+class ClockLabel;
+class PreviewLabel;
+
 class CueDock : public QWidget {
 public:
 	// The clock is injectable for deterministic tests; production uses steady_clock.
@@ -52,10 +55,10 @@ private:
 	bool modal_ = false;
 	QString problem_;
 	QListWidget *list_ = nullptr;
-	QLabel *current_ = nullptr;
-	QLabel *clockText_ = nullptr;
+	PreviewLabel *current_ = nullptr;
+	ClockLabel *clockText_ = nullptr;
 	QLabel *clockStatus_ = nullptr;
-	QLabel *upNext_ = nullptr;
+	PreviewLabel *upNext_ = nullptr;
 	QLabel *total_ = nullptr;
 	QLabel *problemLabel_ = nullptr;
 	QPlainTextEdit *notes_ = nullptr;

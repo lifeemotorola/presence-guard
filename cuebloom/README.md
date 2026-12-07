@@ -25,7 +25,9 @@ Manual installation: create `%ProgramData%\obs-studio\plugins\obs-cuebloom`, cop
 3. Press **Start timer**. Timed cues count down, then show overtime; they **never advance automatically**. You can pause, resume, or reset. Loading, previous, and next reset and pause the clock. Loading a selected cue while a timer is running asks for confirmation. Editing a loaded cue does not reset its elapsed time.
 4. Reorder, edit, or remove selected cues with the buttons below the list. Removing the loaded cue stops and unloads it. Use **Export…** for a JSON backup; **Import…** validates the entire file before replacing the rundown and asks for confirmation if you already have cues.
 
-Optionally assign **CueBloom: start or pause timer**, **load next cue**, and **reset and pause timer** in **OBS Settings → Hotkeys**. No shortcuts are assigned by default. They also work while the dock is hidden, but are ignored while a CueBloom dialog is open. Check for conflicting shortcuts before a show.
+Long current and upcoming titles are shortened to keep the timer and controls visible. Hover over a title to see the full text, or select and edit the cue to inspect it.
+
+Optionally assign **CueBloom: start or pause timer**, **load next cue**, and **reset and pause timer** in **OBS Settings → Hotkeys**. No shortcuts are assigned by default; OBS stores these bindings per profile. They also work while the dock is hidden, but are ignored while a CueBloom dialog is open. Check for conflicting shortcuts before a show.
 
 ## Privacy and limits
 

@@ -13,12 +13,16 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStringList>
+#include <QTextLayout>
 #include <QTimer>
 #include <QVariant>
 #include <QSizePolicy>
@@ -26,10 +30,130 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstdlib>
 #include <utility>
 
 namespace cuebloom {
+
+// Keep the full title available to Qt accessibility and the tooltip, while
+// limiting its visual preview to two lines. Break long unspaced words too, so
+// an imported title can never push the timer and controls out of the dock.
+class PreviewLabel : public QLabel {
+public:
+	explicit PreviewLabel(QWidget *parent) : QLabel(parent)
+	{
+		setTextFormat(Qt::PlainText);
+		setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+		setWordWrap(true);
+	}
+	void setText(const QString &value)
+	{
+		if (value == text())
+			return;
+		QLabel::setText(value);
+		setToolTip(QStringLiteral("<qt>%1</qt>").arg(value.toHtmlEscaped()));
+	}
+	QSize sizeHint() const override { return minimumSizeHint(); }
+	QSize minimumSizeHint() const override
+	{
+		const auto margins = contentsMargins();
+		return {0, fontMetrics().lineSpacing() + margins.top() + margins.bottom() + 2 * margin()};
+	}
+	int heightForWidth(int width) const override
+	{
+		const auto margins = contentsMargins();
+		const int textWidth = std::max(1, width - margins.left() - margins.right() - 2 * margin());
+		return static_cast<int>(lines(textWidth).size()) * fontMetrics().lineSpacing() + margins.top() +
+		       margins.bottom() + 2 * margin();
+	}
+
+protected:
+	void paintEvent(QPaintEvent *event) override
+	{
+		QFrame::paintEvent(event);
+		QPainter painter(this);
+		painter.setPen(palette().color(foregroundRole()));
+		const QRect area = contentsRect().adjusted(margin(), margin(), -margin(), -margin());
+		int top = area.top();
+		for (const QString &line : lines(area.width())) {
+			painter.drawText(QRect(area.left(), top, area.width(), fontMetrics().lineSpacing()),
+					 Qt::AlignLeading | Qt::AlignVCenter | Qt::TextSingleLine, line);
+			top += fontMetrics().lineSpacing();
+		}
+	}
+
+private:
+	QStringList lines(int width) const
+	{
+		QStringList result;
+		QTextLayout layout(text(), font(), this);
+		QTextOption option;
+		option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+		layout.setTextOption(option);
+		layout.beginLayout();
+		for (int i = 0; i < 2; ++i) {
+			QTextLine line = layout.createLine();
+			if (!line.isValid())
+				break;
+			line.setLineWidth(std::max(1, width));
+			const auto start = line.textStart();
+			const auto end = start + line.textLength();
+			result << (i == 1 && end < text().size()
+					   ? fontMetrics().elidedText(text().mid(start), Qt::ElideRight, width)
+					   : text().mid(start, line.textLength()));
+		}
+		layout.endLayout();
+		if (result.isEmpty())
+			result << QString();
+		return result;
+	}
+};
+
+// Fit long elapsed/overtime values without making a narrow dock wider than its
+// viewport. Short values retain the larger, more readable default size.
+class ClockLabel : public QLabel {
+public:
+	explicit ClockLabel(QWidget *parent) : QLabel(parent)
+	{
+		setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+	}
+	void setText(const QString &value)
+	{
+		if (value == text())
+			return;
+		QLabel::setText(value);
+		fitFont();
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QLabel::resizeEvent(event);
+		fitFont();
+	}
+
+private:
+	void fitFont()
+	{
+		const int available = contentsRect().width() - 2 * margin();
+		if (available <= 0 || text().isEmpty())
+			return;
+		QFont candidate = font();
+		int lower = 1, upper = 31;
+		while (lower < upper) {
+			const int middle = (lower + upper + 1) / 2;
+			candidate.setPointSize(middle);
+			if (QFontMetrics(candidate, this).horizontalAdvance(text()) <= available)
+				lower = middle;
+			else
+				upper = middle - 1;
+		}
+		if (font().pointSize() != lower) {
+			candidate.setPointSize(lower);
+			setFont(candidate);
+		}
+	}
+};
+
 namespace {
 std::int64_t steadyNow()
 {
@@ -138,10 +262,13 @@ void CueDock::buildUi()
 	title->setFont(titleFont);
 	auto *subtitle = new QLabel(tr("YOUR SHOW, IN FLOW"), content);
 	subtitle->setStyleSheet(QStringLiteral("font-size:10px;"));
+	subtitle->setWordWrap(true);
+	subtitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	brand->addWidget(title);
 	brand->addWidget(subtitle);
 	header->addLayout(brand, 1);
 	auto *help = button(tr("? Help"), "helpButton", content);
+	help->setMaximumWidth(60);
 	help->setToolTip(tr("How CueBloom works and where notes are saved"));
 	header->addWidget(help);
 	layout->addLayout(header);
@@ -170,17 +297,14 @@ void CueDock::buildUi()
 	auto *eyebrow = new QLabel(tr("LOADED CUE"), card);
 	eyebrow->setStyleSheet(QStringLiteral("font-size:10px;font-weight:700;"));
 	cardLayout->addWidget(eyebrow);
-	current_ = new QLabel(card);
+	current_ = new PreviewLabel(card);
 	current_->setObjectName(QStringLiteral("currentCue"));
-	plain(current_);
-	current_->setWordWrap(true);
-	current_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	QFont currentFont = current_->font();
 	currentFont.setBold(true);
 	currentFont.setPointSize(currentFont.pointSize() + 2);
 	current_->setFont(currentFont);
 	cardLayout->addWidget(current_);
-	clockText_ = new QLabel(card);
+	clockText_ = new ClockLabel(card);
 	clockText_->setObjectName(QStringLiteral("timerDisplay"));
 	plain(clockText_);
 	QFont clockFont = clockText_->font();
@@ -213,11 +337,8 @@ void CueDock::buildUi()
 	notes_->setMaximumHeight(80);
 	notes_->setMinimumHeight(54);
 	cardLayout->addWidget(notes_);
-	upNext_ = new QLabel(card);
+	upNext_ = new PreviewLabel(card);
 	upNext_->setObjectName(QStringLiteral("upNext"));
-	plain(upNext_);
-	upNext_->setWordWrap(true);
-	upNext_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	cardLayout->addWidget(upNext_);
 	layout->addWidget(card);
 
@@ -352,10 +473,13 @@ void CueDock::refreshTimer()
 			selectedRow = i;
 	}
 	const int count = static_cast<int>(rundown_.cues().size());
-	upNext_->setText(
-		activeRow >= 0 && activeRow + 1 < count
-			? tr("UP NEXT  ·  %1").arg(text(rundown_.cues()[static_cast<std::size_t>(activeRow + 1)].title))
-			: tr("UP NEXT  ·  End of rundown"));
+	if (activeRow < 0)
+		upNext_->setText(tr("UP NEXT  ·  Load a cue"));
+	else if (activeRow + 1 < count)
+		upNext_->setText(
+			tr("UP NEXT  ·  %1").arg(text(rundown_.cues()[static_cast<std::size_t>(activeRow + 1)].title)));
+	else
+		upNext_->setText(tr("UP NEXT  ·  End of rundown"));
 	const QString state = rundown_.running() ? tr("RUNNING") : tr("PAUSED");
 	if (!active) {
 		clockText_->setText(QStringLiteral("—:—"));
@@ -370,7 +494,9 @@ void CueDock::refreshTimer()
 		const std::int64_t planned = static_cast<std::int64_t>(active->durationSeconds) * 1000;
 		const std::int64_t difference = planned - elapsed;
 		const bool overtime = difference < 0;
-		const auto displayed = (std::abs(difference) + 999) / 1000;
+		// Count down with ceiling so zero is not shown early; count overtime
+		// with floor so the display never claims more time than has passed.
+		const auto displayed = overtime ? -difference / 1000 : (difference + 999) / 1000;
 		clockText_->setText((overtime ? QStringLiteral("+") : QString()) + timeText(displayed));
 		clockStatus_->setText(overtime ? tr("%1  ·  OVER TIME").arg(state) : tr("%1  ·  REMAINING").arg(state));
 		progress_->setValue(static_cast<int>(std::min<std::int64_t>(1000, elapsed * 1000 / planned)));
@@ -627,8 +753,8 @@ void CueDock::showHelp()
 	QMessageBox::information(
 		this, tr("About CueBloom"),
 		tr("CueBloom is an operator-only rundown. It does not change scenes, sources, audio, recording or streaming, and it does not create an on-stream overlay.\n\n"
-		   "Add cues with a duration and private notes, then select and load a cue. Start or pause the timer; at zero it shows overtime and never advances automatically. Previous, Next and Load reset and pause the timer. An untimed cue counts up.\n\n"
+		   "Add cues with a duration and private notes, then select and load a cue. Start or pause the timer; at zero it shows overtime and never advances automatically. Previous, Next and Load reset and pause the timer. An untimed cue counts up. Hover over a shortened title, or edit the cue, to see the full text.\n\n"
 		   "Your rundown is saved locally as plain text in OBS plugin settings, shared across OBS profiles and scene collections. It can be exported and imported as JSON. Timer state is not saved and starts paused on restart. Notes may be visible in screen captures of OBS; never put secrets in them.\n\n"
-		   "Optional shortcuts can be assigned in OBS Settings → Hotkeys. Test your show before going live."));
+		   "Optional shortcuts can be assigned in OBS Settings → Hotkeys and are specific to the OBS profile. Test your show before going live."));
 }
 } // namespace cuebloom

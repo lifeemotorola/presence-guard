@@ -2,6 +2,7 @@
 #include "cue-dock.hpp"
 #include "storage.hpp"
 
+#include <QAccessible>
 #include <QApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -18,6 +19,7 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTextCursor>
@@ -159,6 +161,10 @@ int main(int argc, char **argv)
 		CHECK(get<QLabel>(dock, "plannedTotal")->text().contains(QStringLiteral("20:00")));
 		start->click();
 		CHECK(start->text() == QStringLiteral("Pause timer"));
+		now = 180001;
+		waitMs();
+		CHECK(clock->text() == QStringLiteral("+00:00") &&
+		      status->text().contains(QStringLiteral("OVER TIME")));
 		now = 181000;
 		waitMs();
 		CHECK(clock->text() == QStringLiteral("+00:01") &&
@@ -193,6 +199,7 @@ int main(int argc, char **argv)
 		get<QPushButton>(dock, "loadButton")->click();
 		CHECK(current->text() == QStringLiteral("<b>Guest & questions</b>") &&
 		      current->textFormat() == Qt::PlainText);
+		CHECK(current->toolTip().contains(QStringLiteral("&lt;b&gt;Guest &amp; questions&lt;/b&gt;")));
 		CHECK(clock->text() == QStringLiteral("00:00") && status->text().contains(QStringLiteral("UNTIMED")));
 		CHECK(!get<QProgressBar>(dock, "timerProgress")->isVisible());
 		start->click();
@@ -218,6 +225,7 @@ int main(int argc, char **argv)
 		answer(QMessageBox::Yes);
 		get<QPushButton>(dock, "removeButton")->click();
 		CHECK(list->count() == 3 && current->text() == QStringLiteral("No cue loaded") && !start->isEnabled());
+		CHECK(get<QLabel>(dock, "upNext")->text().contains(QStringLiteral("Load a cue")));
 		// Select a real JSON export, then approve replacement in the subsequent confirmation.
 		QTimer::singleShot(0, [&] {
 			auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
@@ -254,6 +262,59 @@ int main(int argc, char **argv)
 		CHECK(!get<QPushButton>(safe, "importButton")->isEnabled());
 		CHECK(get<QLabel>(safe, "problemLabel")->text().contains(QStringLiteral("NOT overwritten")));
 		CHECK(readBytes(corrupt) == "broken and must remain untouched");
+	}
+	// Even a very long unbroken title must not make controls disappear beyond
+	// the edge of a narrow OBS dock (vertical scrolling remains available).
+	const QString narrowPath = dir.filePath(QStringLiteral("narrow.json"));
+	const std::string longTitle(kMaxTitleBytes, 'W');
+	CHECK(saveRundown(narrowPath, {{1, longTitle, "", 0}, {2, longTitle, "", 1}}, error));
+	{
+		std::int64_t narrowNow = 0;
+		CueDock narrow(narrowPath, nullptr, [&narrowNow] { return narrowNow; });
+		narrow.resize(250, 800);
+		narrow.show();
+		app.processEvents();
+		auto *scroll = narrow.findChild<QScrollArea *>();
+		auto *current = get<QLabel>(narrow, "currentCue");
+		auto *upNext = get<QLabel>(narrow, "upNext");
+		auto *clock = get<QLabel>(narrow, "timerDisplay");
+		CHECK(scroll && narrow.width() == 250);
+		CHECK(scroll->widget()->width() <= scroll->viewport()->width());
+		CHECK(current->text() == QString::fromStdString(longTitle) &&
+		      current->toolTip().contains(QString::fromStdString(longTitle)));
+		auto *accessibleCurrent = QAccessible::queryAccessibleInterface(current);
+		CHECK(accessibleCurrent && accessibleCurrent->text(QAccessible::Name) == current->text());
+		CHECK(upNext->text().contains(QString::fromStdString(longTitle)) &&
+		      upNext->toolTip().contains(QString::fromStdString(longTitle)));
+		CHECK(current->heightForWidth(current->width()) == 2 * current->fontMetrics().lineSpacing());
+		CHECK(upNext->heightForWidth(upNext->width()) == 2 * upNext->fontMetrics().lineSpacing());
+		if (qEnvironmentVariableIsSet("CUEBLOOM_NARROW_SCREENSHOT"))
+			CHECK(narrow.grab().save(qEnvironmentVariable("CUEBLOOM_NARROW_SCREENSHOT")));
+
+		const int shortClockFont = clock->font().pointSize();
+		get<QPushButton>(narrow, "startButton")->click();
+		narrowNow = kMaxElapsedMs;
+		waitMs();
+		CHECK(clock->text() == QStringLiteral("168:00:00"));
+		CHECK(clock->fontMetrics().horizontalAdvance(clock->text()) <= clock->contentsRect().width());
+		CHECK(clock->font().pointSize() < shortClockFont);
+		CHECK(scroll->widget()->width() <= scroll->viewport()->width());
+		const int narrowClockFont = clock->font().pointSize();
+		narrow.resize(500, 800);
+		app.processEvents();
+		CHECK(clock->font().pointSize() > narrowClockFont);
+		CHECK(clock->fontMetrics().horizontalAdvance(clock->text()) <= clock->contentsRect().width());
+		narrow.resize(250, 800);
+		app.processEvents();
+		get<QPushButton>(narrow, "nextButton")->click();
+		get<QPushButton>(narrow, "startButton")->click();
+		narrowNow += kMaxElapsedMs;
+		waitMs();
+		CHECK(clock->text() == QStringLiteral("+167:59:59"));
+		CHECK(clock->fontMetrics().horizontalAdvance(clock->text()) <= clock->contentsRect().width());
+		CHECK(scroll->widget()->width() <= scroll->viewport()->width());
+		if (qEnvironmentVariableIsSet("CUEBLOOM_LONG_CLOCK_SCREENSHOT"))
+			CHECK(narrow.grab().save(qEnvironmentVariable("CUEBLOOM_LONG_CLOCK_SCREENSHOT")));
 	}
 	std::cout << "CueBloom Qt UI and storage: " << checks << " checks passed\n";
 }

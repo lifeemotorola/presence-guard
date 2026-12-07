@@ -4,6 +4,7 @@
 #include <obs-hotkey.h>
 #include <plugin-support.h>
 #include <util/bmem.h>
+#include <util/config-file.h>
 #include <QMetaObject>
 #include <QThread>
 #include <mutex>
@@ -51,6 +52,33 @@ void resetHotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 	if (pressed)
 		queueAction(&cuebloom::CueDock::resetTimer);
 }
+// OBS Settings stores frontend hotkey bindings in each profile, but modules
+// are responsible for loading their own bindings at startup and profile change.
+void loadProfileHotkeys()
+{
+	config_t *profile = obs_frontend_get_profile_config();
+	if (!profile)
+		return;
+	const struct {
+		obs_hotkey_id id;
+		const char *name;
+	} keys[] = {{toggleId, "cuebloom_toggle"}, {nextId, "cuebloom_next"}, {resetId, "cuebloom_reset"}};
+	for (const auto &key : keys) {
+		if (key.id == OBS_INVALID_HOTKEY_ID)
+			continue;
+		const char *json = config_get_string(profile, "Hotkeys", key.name);
+		obs_data_t *data = json ? obs_data_create_from_json(json) : nullptr;
+		obs_data_array_t *bindings = data ? obs_data_get_array(data, "bindings") : nullptr;
+		if (bindings) {
+			obs_hotkey_load(key.id, bindings);
+			obs_data_array_release(bindings);
+		} else {
+			// Do not carry the previous profile's shortcut into a profile with none.
+			obs_hotkey_load_bindings(key.id, nullptr, 0);
+		}
+		obs_data_release(data);
+	}
+}
 void removeDock()
 {
 	bool hadDock = false;
@@ -64,6 +92,10 @@ void removeDock()
 }
 void frontendEvent(enum obs_frontend_event event, void *)
 {
+	if (event == OBS_FRONTEND_EVENT_PROFILE_CHANGED) {
+		loadProfileHotkeys();
+		return;
+	}
 	if (event != OBS_FRONTEND_EVENT_EXIT)
 		return;
 	{
@@ -109,6 +141,7 @@ bool obs_module_load(void)
 					      nullptr);
 	resetId = obs_hotkey_register_frontend("cuebloom_reset", obs_module_text("CueBloom.Hotkey.Reset"), resetHotkey,
 					       nullptr);
+	loadProfileHotkeys();
 	obs_frontend_add_event_callback(frontendEvent, nullptr);
 	obs_log(LOG_INFO, "loaded (version %s; operator-only rundown)", PLUGIN_VERSION);
 	return true;

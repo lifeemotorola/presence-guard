@@ -6,6 +6,8 @@
 #include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <obs-hotkey.h>
+#include <util/bmem.h>
+#include <util/config-file.h>
 
 #include <QApplication>
 #include <QDialog>
@@ -17,6 +19,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -89,6 +92,65 @@ void press(obs_hotkey_id id, bool pressed = true)
 	std::thread worker([id, pressed] { obs_hotkey_trigger_routed_callback(id, pressed); });
 	worker.join();
 	waitMs(120);
+}
+// OBS's Settings dialog saves frontend bindings in the active profile. Write
+// the same format here, then exercise actual binding resolution after restart.
+constexpr obs_key_combination_t toggleBinding{0, OBS_KEY_F13};
+constexpr obs_key_combination_t nextBinding{0, OBS_KEY_F14};
+constexpr obs_key_combination_t resetBinding{0, OBS_KEY_F15};
+
+bool saveBinding(obs_hotkey_id id, const char *name, obs_key_combination_t combo)
+{
+	config_t *profile = obs_frontend_get_profile_config();
+	if (!profile)
+		return false;
+	obs_hotkey_load_bindings(id, &combo, 1);
+	obs_data_array_t *array = obs_hotkey_save(id);
+	if (!array || obs_data_array_count(array) != 1) {
+		obs_data_array_release(array);
+		return false;
+	}
+	obs_data_t *object = obs_data_create();
+	obs_data_set_array(object, "bindings", array);
+	config_set_string(profile, "Hotkeys", name, obs_data_get_json(object));
+	obs_data_release(object);
+	obs_data_array_release(array);
+	return config_save_safe(profile, "tmp", nullptr) == CONFIG_SUCCESS;
+}
+bool hasBinding(obs_hotkey_id id, obs_key_combination_t combo)
+{
+	struct SearchBinding {
+		obs_hotkey_id id;
+		obs_key_combination_t combo;
+		bool found = false;
+	} search{id, combo};
+	obs_enum_hotkey_bindings(
+		[](void *data, size_t, obs_hotkey_binding_t *binding) {
+			auto &search = *static_cast<SearchBinding *>(data);
+			const auto current = obs_hotkey_binding_get_key_combination(binding);
+			if (obs_hotkey_binding_get_hotkey_id(binding) == search.id && current.key == search.combo.key &&
+			    current.modifiers == search.combo.modifiers)
+				search.found = true;
+			return true;
+		},
+		&search);
+	return search.found;
+}
+void inject(obs_key_combination_t combo)
+{
+	std::thread worker([combo] {
+		obs_hotkey_inject_event(combo, true);
+		obs_hotkey_inject_event(combo, false);
+	});
+	worker.join();
+	waitMs(200);
+}
+QByteArray currentProfile()
+{
+	char *name = obs_frontend_get_current_profile();
+	const QByteArray result(name ? name : "");
+	bfree(name);
+	return result;
 }
 void runTests()
 {
@@ -178,8 +240,12 @@ void runTests()
 		press(next);
 		record(current->text() == "Main segment" && start->text() == "Start timer",
 		       "next hotkey advances exactly one cue and stays paused");
-		press(toggle); // running at shutdown: must not resume after restart
-		record(start->text() == "Pause timer", "a running timer is ready for restart test");
+		record(saveBinding(toggle, "cuebloom_toggle", toggleBinding) &&
+			       saveBinding(next, "cuebloom_next", nextBinding) &&
+			       saveBinding(reset, "cuebloom_reset", resetBinding),
+		       "configured three hotkeys in the active OBS profile");
+		inject(toggleBinding); // running at shutdown: must not resume after restart
+		record(start->text() == "Pause timer", "assigned key runs the timer and is ready for restart test");
 		dock->hide();
 		dock->show();
 		QApplication::processEvents();
@@ -189,6 +255,66 @@ void runTests()
 		record(list->count() == 4 && current->text() == "Welcome" && clock->text() == "03:00" &&
 			       start->text() == "Start timer",
 		       "rundown survives restart but timer reopens paused at the first cue");
+		record(hasBinding(toggle, toggleBinding) && hasBinding(next, nextBinding) &&
+			       hasBinding(reset, resetBinding),
+		       "all three assigned shortcuts survive an OBS restart");
+		inject(nextBinding);
+		record(current->text() == "Main segment" && start->text() == "Start timer",
+		       "restored Next binding loads the next cue");
+		inject(toggleBinding);
+		record(start->text() == "Pause timer", "restored Start binding runs the timer");
+		inject(resetBinding);
+		record(clock->text() == "15:00" && start->text() == "Start timer",
+		       "restored Reset binding pauses and resets the timer");
+
+		// Switching profiles leaves the single rundown alone, but OBS hotkeys
+		// must follow each profile. Decline an optional OBS restart prompt.
+		const QByteArray originalProfile = currentProfile();
+		QTimer dismissRestart;
+		QObject::connect(&dismissRestart, &QTimer::timeout, [] {
+			auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+			if (box && box->button(QMessageBox::No))
+				box->button(QMessageBox::No)->click();
+		});
+		dismissRestart.start(100);
+		obs_frontend_create_profile("CueBloom test profile");
+		waitMs(200);
+		record(currentProfile() == "CueBloom test profile" && !hasBinding(toggle, toggleBinding) &&
+			       !hasBinding(next, nextBinding) && !hasBinding(reset, resetBinding) &&
+			       list->count() == 4 && current->text() == "Main segment",
+		       "a new OBS profile has no shortcuts but keeps the shared rundown");
+		inject(toggleBinding);
+		record(start->text() == "Start timer", "the old profile's shortcut does not leak into the new one");
+		// A malformed binding should also clear the previous profile's key.
+		bool wroteMalformed = false;
+		config_t *newProfile = obs_frontend_get_profile_config();
+		if (newProfile && currentProfile() == "CueBloom test profile") {
+			config_set_string(newProfile, "Hotkeys", "cuebloom_toggle", "{\"bindings\":\"invalid\"}");
+			wroteMalformed = config_save_safe(newProfile, "tmp", nullptr) == CONFIG_SUCCESS;
+		}
+		record(wroteMalformed, "saved a malformed binding in the disposable profile");
+		if (!originalProfile.isEmpty())
+			obs_frontend_set_current_profile(originalProfile.constData());
+		waitMs(200);
+		record(!originalProfile.isEmpty() && currentProfile() == originalProfile &&
+			       hasBinding(toggle, toggleBinding) && hasBinding(next, nextBinding) &&
+			       hasBinding(reset, resetBinding),
+		       "switching back restores the original profile's shortcuts");
+		inject(toggleBinding);
+		record(start->text() == "Pause timer", "restored original-profile shortcut works");
+		inject(resetBinding);
+		obs_frontend_set_current_profile("CueBloom test profile");
+		waitMs(200);
+		record(currentProfile() == "CueBloom test profile" && !hasBinding(toggle, toggleBinding),
+		       "a malformed profile binding cannot retain the previous profile's shortcut");
+		inject(toggleBinding);
+		record(start->text() == "Start timer", "malformed profile shortcut remains inactive");
+		if (!originalProfile.isEmpty())
+			obs_frontend_set_current_profile(originalProfile.constData());
+		waitMs(200);
+		dismissRestart.stop();
+		record(currentProfile() == originalProfile && hasBinding(toggle, toggleBinding),
+		       "original shortcut can be restored again after a malformed profile");
 		list->setCurrentRow(3);
 		load->click();
 		QApplication::processEvents();
