@@ -43,7 +43,7 @@ export const PRODUCTS = [
     note: 'Notes are unencrypted local text and may appear in screen captures. The timer starts paused after restart. The build is unsigned; test offline before going live.',
     steps: batInstall('CueBloom'),
     workflow: 'cuebloom-windows.yml', artifact: 'obs-cuebloom-windows-x64', asset: 'cuebloom-windows-x64.zip',
-    guide: 'cuebloom/README.md',
+    guide: 'cuebloom/USER-GUIDE.md',
     keywords: 'show rundown cue timer notes script countdown producer presenter',
   },
   {

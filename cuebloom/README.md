@@ -4,15 +4,17 @@
 
 CueBloom does **not** switch scenes, change sources or audio, start or stop streaming or recording, or create an on-stream overlay. You stay in control.
 
+**[Read the complete user guide](USER-GUIDE.md)** for a walkthrough, hotkeys, backups, troubleshooting, and an example rundown.
+
 ## Get it
 
 - Windows x64; built and smoke-tested against **OBS Studio 33.0.1**. Other versions and platforms are not verified. This is an unsigned community plugin; review the source and package if you wish. Test it offline before a live show.
-- Get the `obs-cuebloom-windows-x64` artifact from a **successful CueBloom run** in this repository's Actions tab. Open the run and scroll to **Artifacts**. GitHub may require you to sign in. The repository's **Code → Download ZIP** is source code, not the plugin.
-- The artifact includes the DLL, locale data, install/uninstall scripts, license, source reference and a SHA-256 checksum. The test-only driver is not part of the package.
+- Download `cuebloom-windows-x64.zip` from the [Creator Toolkit downloads release](https://github.com/lifeemotorola/presence-guard/releases/tag/creator-downloads). Alternatively, get the `obs-cuebloom-windows-x64` artifact from a **successful CueBloom run** for `main` in this repository's Actions tab. Actions artifacts expire and GitHub may require you to sign in. The repository's **Code → Download ZIP** is source code, not the plugin.
+- The package includes the DLL, locale data, install/uninstall scripts, license, source reference and a SHA-256 checksum. Packages built from this documentation revision also include the user guide and example rundown. The test-only driver is not part of the package.
 
 ## Install
 
-1. Close OBS completely. Extract the artifact ZIP and open the folder containing `Install.bat`, `bin`, and `data`.
+1. Close OBS completely. Extract the package ZIP and open the folder containing `Install.bat`, `bin`, and `data`.
 2. Right-click **Install.bat** → **Run as administrator**. It installs to `%ProgramData%\obs-studio\plugins\obs-cuebloom` and refuses to overwrite an existing folder. Inspect and approve the Windows permission prompt only if you trust the package.
 3. Start OBS and open **Docks → CueBloom**. Move or resize the dock just like any other OBS dock. If it is missing, confirm that OBS is 64-bit version 33.0.1 and restart after installation.
 
@@ -37,8 +39,8 @@ Optionally assign **CueBloom: start or pause timer**, **load next cue**, and **r
 
 ## Update or uninstall
 
-Close OBS. To update, back up the old `%ProgramData%\obs-studio\plugins\obs-cuebloom` folder, remove it, and install the new artifact. To uninstall, run **Uninstall.bat** as administrator; it removes only the CueBloom plugin folder. Your rundown stays in `plugin_config\obs-cuebloom` until you remove it manually. Back it up first if you may want it later.
+Close OBS. To update, back up the old `%ProgramData%\obs-studio\plugins\obs-cuebloom` folder, remove it, and install the new package. To uninstall, run **Uninstall.bat** as administrator; it removes only the CueBloom plugin folder. Your rundown stays in `plugin_config\obs-cuebloom` until you remove it manually. Back it up first if you may want it later.
 
 ## Development
 
-CueBloom is GPL-2.0-or-later; see [LICENSE](LICENSE). The portable model test runs with `./tests/run-tests.sh` and needs a C++17 compiler, but no OBS or Qt. For the Qt dock/storage tests, install Qt 6 Core and Widgets and run `cmake -S tests -B build_qt_tests`, `cmake --build build_qt_tests`, then `QT_QPA_PLATFORM=offscreen ./build_qt_tests/cuebloom-ui-tests`. The Windows CI builds the plugin against OBS 33.0.1, tests the real Qt UI, and drives the packaged DLL in a disposable portable OBS over two launches. These automated tests cannot guarantee every OBS configuration or live-production scenario.
+CueBloom is GPL-2.0-or-later; see [LICENSE](LICENSE). The portable model test runs with `./tests/run-tests.sh` and needs a C++17 compiler, but no OBS or Qt. Run `python3 tests/docs-test.py` to check the user guide's offline links and example JSON. For the Qt dock/storage tests, install Qt 6 Core and Widgets and run `cmake -S tests -B build_qt_tests`, `cmake --build build_qt_tests`, then `QT_QPA_PLATFORM=offscreen ./build_qt_tests/cuebloom-ui-tests`. Set `CUEBLOOM_GUIDE_EXAMPLE` to the absolute path of `examples/podcast-rundown.json` to also test its import through the dock. The Windows CI builds the plugin against OBS 33.0.1, tests the real Qt UI, and drives the packaged DLL in a disposable portable OBS over two launches. These automated tests cannot guarantee every OBS configuration or live-production scenario.

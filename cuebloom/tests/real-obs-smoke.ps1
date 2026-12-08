@@ -16,6 +16,15 @@ try {
         throw 'OBS portable archive checksum mismatch.'
     }
     if (!(Test-Path $DriverPath)) { throw 'The test-only OBS driver DLL is missing.' }
+    foreach ($file in @('USER-GUIDE.md', 'examples\podcast-rundown.json')) {
+        if (!(Test-Path (Join-Path $PackagePath $file) -PathType Leaf)) {
+            throw "The packaged guide or example is missing: $file"
+        }
+    }
+    $example = Get-Content (Join-Path $PackagePath 'examples\podcast-rundown.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($example.version -ne 1 -or @($example.cues).Count -ne 3 -or $example.cues[2].seconds -ne 0) {
+        throw 'The packaged example rundown is invalid.'
+    }
     New-Item -ItemType Directory -Path $work -Force | Out-Null
     & tar.exe -xf $ArchivePath -C $work
     if ($LASTEXITCODE -ne 0) { throw "Cannot extract OBS archive: $LASTEXITCODE" }

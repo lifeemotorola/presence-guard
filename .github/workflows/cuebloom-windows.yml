@@ -31,11 +31,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Validate the guide and example rundown
+        run: python3 tests/docs-test.py
       - name: Install Qt test dependencies
         run: sudo apt-get update && sudo apt-get install -y qt6-base-dev qt6-qpa-plugins ninja-build
       - name: Test the portable timer model with sanitizers
         run: CXXFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" ./tests/run-tests.sh
       - name: Build and test the actual Qt dock and JSON storage
+        env:
+          CUEBLOOM_GUIDE_EXAMPLE: ${{ github.workspace }}/cuebloom/examples/podcast-rundown.json
         run: |
           cmake -S tests -B build_qt_tests -G Ninja
           cmake --build build_qt_tests
@@ -213,6 +217,7 @@ jobs:
           $env:QT_FORCE_STDERR_LOGGING = '1'
           $env:QT_QPA_PLATFORM_PLUGIN_PATH = Split-Path $windowsPlatform.FullName
           $env:CUEBLOOM_UI_SCREENSHOT = Join-Path $env:RUNNER_TEMP 'cuebloom-dock.png'
+          $env:CUEBLOOM_GUIDE_EXAMPLE = (Resolve-Path '.\examples\podcast-rundown.json').Path
           function Invoke-Test([string] $exe) {
             $tag = [IO.Path]::GetFileNameWithoutExtension($exe)
             $outFile = Join-Path $env:RUNNER_TEMP "$tag.out.txt"
@@ -245,7 +250,10 @@ jobs:
           $package = "$install\obs-cuebloom"
           if (!(Test-Path "$package\bin\64bit\obs-cuebloom.dll")) { throw 'Plugin DLL missing.' }
           if (!(Test-Path "$package\data\locale\en-US.ini")) { throw 'Locale data missing.' }
-          Copy-Item windows\Install.ps1, windows\Install.bat, windows\Uninstall.ps1, windows\Uninstall.bat, README.md, LICENSE $package
+          Copy-Item windows\Install.ps1, windows\Install.bat, windows\Uninstall.ps1, windows\Uninstall.bat, README.md, USER-GUIDE.md, LICENSE $package
+          $exampleDir = Join-Path $package 'examples'
+          New-Item -ItemType Directory -Path $exampleDir -Force | Out-Null
+          Copy-Item examples\podcast-rundown.json $exampleDir
           $sha = '${{ github.event.pull_request.head.sha || github.sha }}'
           "Source corresponding to this build: https://github.com/${{ github.repository }}/tree/$sha/cuebloom`nCueBloom code: GPL-2.0-or-later. See LICENSE." |
             Set-Content -Encoding UTF8 "$package\SOURCE-CODE.txt"
