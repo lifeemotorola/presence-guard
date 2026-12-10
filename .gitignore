@@ -16,6 +16,7 @@
 !/mixbloom
 !/dockbloom
 !/cuebloom
+!/scenetrace
 !/photoshop-export-kit
 !/photoshop-face-retouch
 !/screen-forge
@@ -66,6 +67,10 @@
 /cuebloom/.deps
 /cuebloom/cmake/.CMakeBuildNumber
 /cuebloom/test-results/
+/scenetrace/build_*
+/scenetrace/.deps
+/scenetrace/cmake/.CMakeBuildNumber
+/scenetrace/test-results/
 /release
 
 # ScreenForge build output (the artifact is built in CI)

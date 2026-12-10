@@ -47,6 +47,18 @@ export const PRODUCTS = [
     keywords: 'show rundown cue timer notes script countdown producer presenter',
   },
   {
+    id: 'scenetrace', name: 'SceneTrace', version: '0.1.0', category: 'obs',
+    eyebrow: 'FIND THE MOMENT THINGS CHANGED', icon: 'shield', color: 'sky',
+    description: 'Keep a private, scene-aware diary of OBS frame losses during a rehearsal or stream.',
+    detail: 'Compare OBS rendering, encoding, and main-stream counters by program scene, review recent changes, and export a local report. It does not control your broadcast.',
+    compatibility: obs33,
+    note: 'Scene association is approximate, not proof of cause or viewer quality. Reports contain scene names; the build is unsigned and should be tested offline.',
+    steps: batInstall('SceneTrace'),
+    workflow: 'scenetrace-windows.yml', artifact: 'obs-scenetrace-windows-x64', asset: 'scenetrace-windows-x64.zip',
+    guide: 'scenetrace/README.md',
+    keywords: 'stream health scene performance frame loss render encoding network dropped diary timeline report',
+  },
+  {
     id: 'mixbloom', name: 'MixBloom', version: '0.2.0', category: 'obs',
     eyebrow: 'SOUND, SIMPLIFIED', icon: 'sliders', color: 'mint',
     description: 'A calmer way to mix, monitor, and route your OBS audio sources—all in one dock.',
