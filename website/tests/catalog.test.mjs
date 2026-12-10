@@ -105,6 +105,7 @@ test('unchanged releases are not replaced and provenance is preserved safely', (
 test('important compatibility and installation limits remain visible', () => {
   const get = (id) => PRODUCTS.find((product) => product.id === id);
   assert.match(get('cuebloom').detail, /does not change OBS scenes/i);
+  assert.equal(get('cuebloom').guide, 'cuebloom/USER-GUIDE.md');
   assert.match(get('cuebloom').note, /unencrypted local text/i);
   assert.match(get('cuebloom').note, /starts paused/i);
   assert.match(get('presence-guard').note, /OBS 33 has not been verified/i);

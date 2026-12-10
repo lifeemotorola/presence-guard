@@ -109,6 +109,26 @@ int main(int argc, char **argv)
 	CHECK(loadRundown(path, loaded, error) == LoadResult::Ok);
 	CHECK(loaded.size() == 2 && loaded[0].title == original[0].title && loaded[0].notes == original[0].notes);
 	CHECK(loaded[1].id == 7 && loaded[1].durationSeconds == 0);
+	// CI supplies the documented example so it is exercised by the real
+	// storage parser and the same import control an operator uses.
+	const QString guideExample = qEnvironmentVariable("CUEBLOOM_GUIDE_EXAMPLE");
+	if (!guideExample.isEmpty()) {
+		std::vector<Cue> example;
+		CHECK(loadRundown(guideExample, example, error) == LoadResult::Ok);
+		CHECK(example.size() == 3 && example[0].title == "Welcome" && example[0].durationSeconds == 120 &&
+		      example[2].title == "Audience questions" && example[2].durationSeconds == 0);
+		CueDock exampleDock(dir.filePath(QStringLiteral("example/rundown.json")));
+		exampleDock.resize(380, 800);
+		exampleDock.show();
+		app.processEvents();
+		selectFile(guideExample);
+		get<QPushButton>(exampleDock, "importButton")->click();
+		CHECK(get<QListWidget>(exampleDock, "cueList")->count() == 3);
+		CHECK(get<QLabel>(exampleDock, "currentCue")->text() == QStringLiteral("Welcome"));
+		CHECK(get<QLabel>(exampleDock, "timerDisplay")->text() == QStringLiteral("02:00"));
+		CHECK(get<QPushButton>(exampleDock, "startButton")->text() == QStringLiteral("Start timer"));
+		CHECK(get<QLabel>(exampleDock, "plannedTotal")->text().contains(QStringLiteral("17:00")));
+	}
 	const QByteArray valid = readBytes(path);
 	auto reject = [&](const QByteArray &bad) {
 		writeBytes(path, bad);

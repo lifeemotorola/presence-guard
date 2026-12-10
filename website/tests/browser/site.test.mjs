@@ -76,6 +76,7 @@ test('details, accurate requirements, download links, and Escape focus return', 
   await page.getByRole('button', { name: 'View CueBloom details' }).click();
   assert.match(await page.locator('dialog').innerText(), /does not change OBS scenes/i);
   assert.match(await page.locator('dialog').innerText(), /unencrypted local text/i);
+  assert.equal(await page.locator('dialog').getByRole('link', { name: /Read the full guide/ }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/blob/main/cuebloom/USER-GUIDE.md');
   await page.getByRole('button', { name: 'Close details' }).click();
   await page.getByRole('button', { name: 'View Forma Studio details' }).click();
   assert.match(await page.locator('dialog').innerText(), /basic face and vertex editing/i);
