@@ -22,6 +22,7 @@ on:
       - MixBloom
       - DockBloom
       - CueBloom
+      - SceneTrace
       - KeyBloom
       - TypeBloom
       - Forma Studio
