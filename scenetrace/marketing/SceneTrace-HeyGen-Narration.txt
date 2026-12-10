@@ -1,0 +1,28 @@
+SCENETRACE — HEYGEN NARRATION
+
+Upload SceneTrace-HeyGen-Advertisement.pdf to HeyGen. Paste each paragraph below into the matching slide's script field. The five scenes run roughly 60–75 seconds in total, depending on the voice and pacing. The PDF leaves the bottom-right area mostly clear for an avatar.
+
+SCENE 1 — FIND THE MOMENT
+
+Your stream has a story. SceneTrace helps you find the moment things changed. It's a read-only performance diary for OBS Studio.
+
+SCENE 2 — SCENE CONTEXT
+
+Compare program scenes and review recent scene changes and frame-loss events. Scene association is approximate, so it offers context, not proof of a cause.
+
+SCENE 3 — THREE COUNTERS
+
+See OBS rendering misses, encoding skips, and main-stream dropped-frame counters in one place. Availability varies, and these numbers don't measure viewer-side quality.
+
+SCENE 4 — YOUR WORKFLOW
+
+Start observing when you're ready, then review and export a local text or JSON report if you choose. SceneTrace doesn't control your broadcast. Exports include scene names and timing and are unencrypted.
+
+SCENE 5 — CALL TO ACTION
+
+Give your stream more context. Download SceneTrace for Windows ten or eleven, sixty-four bit. It's built and tested with OBS Studio thirty-three point zero point one. The plugin is unsigned, so test it offline before going live.
+
+DOWNLOAD PAGE
+https://github.com/lifeemotorola/presence-guard/releases/tag/creator-downloads
+
+The studio photographs are AI-generated illustrations. The dock preview uses sample data and is not a screenshot. Other operating systems and OBS versions are unverified.
