@@ -1,7 +1,8 @@
 /* Forma Studio editor. Copyright (C) 2026 Emmanuel Suah. GPL-2.0-or-later. */
 import { createStarterProject, createObject, validateProject, evaluatedTransform, putKeyframe, clone, History, TYPE_LABELS, MAX_OBJECTS } from './model.js';
-import { extrudeFace, insetFace, subdivideMesh, moveVertex, moveVertexTo, moveVertexProportionally, MIN_PROPORTIONAL_RADIUS, MAX_PROPORTIONAL_RADIUS } from './mesh.js';
+import { extrudeFace, insetFace, bevelFace, splitFace, flipFace, deleteFace, triangulateMesh, mirrorMesh, subdivideMesh, moveVertex, moveVertexTo, moveVertexProportionally, MIN_PROPORTIONAL_RADIUS, MAX_PROPORTIONAL_RADIUS } from './mesh.js';
 import { Viewport, primitiveToMesh } from './viewport.js';
+import solidWorkerSource from 'forma-solid-worker';
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -12,7 +13,7 @@ const glyph = (type) => ({ 'rounded-box': 'cube', cube: 'cube', sphere: 'sphere'
 const state = {
   project: createStarterProject(), selectedId: 'starter-form', frame: 0,
   tab: 'object', tool: 'translate', playing: false, playStart: 0, playFrame: 0,
-  meshEdit: null, legacySource: false, documentId: 0,
+  meshEdit: null, legacySource: false, documentId: 0, solidBusy: false, solidCancel: null,
   proportional: { enabled: false, radius: 1.5, falloff: 'smooth' },
   history: new History(), saved: '', nextId: 0, dragBefore: null, vertexDrag: null, viewport: null,
 };
@@ -244,7 +245,17 @@ function renderMeshInspector(object) {
   $('#model-object-name').textContent = object.name;
   $('#mesh-start').hidden = Boolean(edit);
   $('#mesh-controls').hidden = !edit;
-  $('#enter-mesh-mode').disabled = !object.visible || !state.viewport;
+  $('#solid-tools').hidden = Boolean(edit);
+  $('#solid-fieldset').disabled = state.solidBusy || !object.visible || !state.viewport;
+  $('#cancel-solid').hidden = !state.solidBusy;
+  const operandSelect = $('#boolean-operand'), previousOperand = operandSelect.value;
+  operandSelect.replaceChildren(new Option('Choose an object', ''));
+  for (const candidate of state.project.objects) {
+    if (candidate.id !== object.id && candidate.visible) operandSelect.add(new Option(candidate.name, candidate.id));
+  }
+  if ([...operandSelect.options].some((option) => option.value === previousOperand)) operandSelect.value = previousOperand;
+  $('#apply-boolean').disabled = state.solidBusy || !object.visible || !state.viewport || !operandSelect.value;
+  $('#enter-mesh-mode').disabled = !object.visible || !state.viewport || state.solidBusy;
   $('#enter-mesh-mode').title = object.visible ? 'Edit the selected geometry' : 'Show this object before editing it';
   $('#mesh-start-note').textContent = object.type === 'mesh' ? 'Resume editing the saved mesh.' : 'Converts the shape to editable geometry; conversion can be undone. Curved shapes use triangular faces.';
   if (!edit || object.type !== 'mesh') return;
@@ -261,8 +272,9 @@ function renderMeshInspector(object) {
   $('#vertex-controls').hidden = isFace;
   $('#selected-face-label').textContent = isFace && Number.isInteger(index) ? `#${index + 1}` : 'NONE';
   $('#selected-vertex-label').textContent = !isFace && Number.isInteger(index) ? `#${index + 1}` : 'NONE';
-  $('#extrude-face').disabled = !isFace || !Number.isInteger(index);
-  $('#inset-face').disabled = !isFace || !Number.isInteger(index);
+  for (const id of ['extrude-face', 'inset-face', 'bevel-face', 'split-face', 'flip-face', 'delete-face']) {
+    $(`#${id}`).disabled = !isFace || !Number.isInteger(index);
+  }
   for (const input of $$('#vertex-fields input')) {
     const vertex = !isFace && Number.isInteger(index) ? object.mesh.vertices[index] : null;
     input.disabled = !vertex;
@@ -385,9 +397,23 @@ function setMeshSelection(index, copyIndex = 0) {
 function applyFaceOperation(operation) {
   const object = selected(), edit = state.meshEdit;
   if (!object || !edit || edit.component !== 'face' || !Number.isInteger(edit.index)) { say('Select a face first.'); return; }
-  const value = operation === 'extrude' ? $('#extrude-distance').valueAsNumber : $('#inset-amount').valueAsNumber;
-  if (change(() => { object.mesh = operation === 'extrude' ? extrudeFace(object.mesh, edit.index, value) : insetFace(object.mesh, edit.index, value); })) {
-    say(operation === 'extrude' ? 'Face extruded. Use Undo to go back.' : 'Face inset. Use Undo to go back.');
+  const actions = {
+    extrude: () => extrudeFace(object.mesh, edit.index, $('#extrude-distance').valueAsNumber),
+    inset: () => insetFace(object.mesh, edit.index, $('#inset-amount').valueAsNumber),
+    bevel: () => bevelFace(object.mesh, edit.index, $('#face-bevel-fraction').valueAsNumber, $('#face-bevel-depth').valueAsNumber),
+    split: () => splitFace(object.mesh, edit.index),
+    flip: () => flipFace(object.mesh, edit.index),
+    delete: () => deleteFace(object.mesh, edit.index),
+  };
+  if (!actions[operation]) return;
+  if (change(() => { object.mesh = actions[operation](); })) {
+    if (operation === 'delete') setMeshSelection(null);
+    const messages = {
+      extrude: 'Face extruded.', inset: 'Face inset.', bevel: 'Face perimeter beveled.',
+      split: 'Face split along a diagonal.', flip: 'Face direction flipped; check neighboring normals.',
+      delete: 'Face deleted; the mesh now has an opening.',
+    };
+    say(`${messages[operation]} Use Undo to go back.`);
   }
 }
 function applySubdivision() {
@@ -397,10 +423,115 @@ function applySubdivision() {
     say('Mesh subdivided linearly. Use Undo to go back.');
   }
 }
+function applyWholeMeshOperation(operation) {
+  const object = selected(); if (!object || !state.meshEdit) return;
+  if (change(() => {
+    object.mesh = operation === 'triangulate' ? triangulateMesh(object.mesh) : mirrorMesh(object.mesh, Number($('#mirror-axis').value));
+  })) {
+    if (operation === 'triangulate') setMeshSelection(null);
+    say(operation === 'triangulate' ? 'Mesh triangulated. Use Undo to go back.' : 'Mesh mirrored around its local origin. Use Undo to go back.');
+  }
+}
 function setProportional(settings) {
   state.proportional = { ...state.proportional, ...settings };
   state.viewport?.setProportional(state.proportional);
   renderInspector();
+}
+
+// A fresh worker for each operation makes cancellation and memory cleanup
+// reliable. Its script and WASM are embedded in the local renderer bundle.
+function runSolidWorker(job) {
+  return new Promise((resolve, reject) => {
+    let worker, url, timer, finished = false;
+    const finish = (error, value) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      worker?.terminate();
+      if (url) URL.revokeObjectURL(url);
+      state.solidCancel = null;
+      if (error) reject(error); else resolve(value);
+    };
+    try {
+      url = URL.createObjectURL(new Blob([solidWorkerSource], { type: 'text/javascript' }));
+      worker = new Worker(url);
+      worker.onmessage = (event) => event.data?.ok ? finish(null, event.data.result) : finish(new Error(event.data?.error || 'The solid operation failed.'));
+      worker.onerror = (event) => { event.preventDefault(); finish(new Error('The solid worker could not start. Try restarting Forma Studio.')); };
+      worker.onmessageerror = () => finish(new Error('Could not read the solid operation result.'));
+      timer = setTimeout(() => finish(new Error('Solid calculation timed out; try simpler meshes.')), 30000);
+      state.solidCancel = () => finish(new Error('Solid calculation canceled.'));
+      worker.postMessage(job);
+    } catch (error) { finish(error); }
+  });
+}
+function sceneWithoutCamera() {
+  const { camera: _camera, ...scene } = state.project;
+  return JSON.stringify(scene);
+}
+function multipleCopies(object) { return object.array.enabled && object.array.count > 1; }
+function editableSource(object) { return object.type === 'mesh' ? object.mesh : primitiveToMesh(object.type); }
+async function applySolidOperation(kind) {
+  const target = selected();
+  if (state.solidBusy || state.meshEdit) return;
+  if (!target || !target.visible || !state.viewport) { say('Select a visible object with an available 3D view.'); return; }
+  if (multipleCopies(target)) { say('Disable the selected object’s multi-copy array before using solid tools.'); return; }
+  if (kind === 'split' && state.project.objects.length >= MAX_OBJECTS) { say(`A scene can contain up to ${MAX_OBJECTS} objects.`); return; }
+  let operand = null, job;
+  const hideOperand = $('#boolean-hide-operand').checked;
+  try {
+    job = { kind, targetMesh: editableSource(target) };
+    if (kind === 'boolean') {
+      operand = state.project.objects.find((item) => item.id === $('#boolean-operand').value && item.id !== target.id && item.visible);
+      if (!operand) throw new Error('Choose another visible object for the Boolean.');
+      if (multipleCopies(operand)) throw new Error('Disable the other object’s multi-copy array before using Boolean.');
+      Object.assign(job, {
+        operation: $('#boolean-operation').value, operandMesh: editableSource(operand),
+        targetTransform: evaluatedTransform(target, state.frame), operandTransform: evaluatedTransform(operand, state.frame),
+      });
+    } else if (kind === 'split') Object.assign(job, { axis: $('#split-axis').value, offset: $('#split-offset').valueAsNumber });
+    else if (kind === 'bevel') job.width = $('#edge-bevel-width').valueAsNumber;
+    else if (kind !== 'hull') throw new Error('Unknown solid operation.');
+  } catch (error) { say(error.message || 'Could not prepare that operation.'); return; }
+
+  stopPlayback();
+  const baseline = sceneWithoutCamera(), frame = state.frame, documentId = state.documentId, targetId = target.id, operandId = operand?.id;
+  state.solidBusy = true;
+  renderInspector();
+  say('Calculating solid geometry locally…');
+  try {
+    const result = await runSolidWorker(job);
+    // Never apply a stale result after undo, selection, frame or scene changes.
+    if (documentId !== state.documentId || frame !== state.frame || state.playing || state.meshEdit || state.dragBefore || state.selectedId !== targetId || sceneWithoutCamera() !== baseline) {
+      say('The scene changed during the calculation; the result was discarded.'); return;
+    }
+    let splitId;
+    if (kind === 'split') {
+      do { splitId = `object-${Date.now().toString(36)}-${(++state.nextId).toString(36)}`; }
+      while (state.project.objects.some((item) => item.id === splitId));
+    }
+    if (change(() => {
+      const current = selected();
+      if (kind === 'split') {
+        const other = clone(current);
+        other.id = splitId; other.name = `${current.name.slice(0, 73)} split`;
+        other.type = 'mesh'; other.mesh = result.negative; other.shading = 'flat';
+        state.project.objects.push(other);
+        current.type = 'mesh'; current.mesh = result.positive; current.shading = 'flat';
+      } else {
+        current.type = 'mesh'; current.mesh = result; current.shading = 'flat';
+        if (kind === 'boolean' && hideOperand) state.project.objects.find((item) => item.id === operandId).visible = false;
+      }
+    })) {
+      const messages = {
+        boolean: 'Boolean applied. The selected object now contains the result.',
+        bevel: 'Edges beveled. The result is an editable mesh.',
+        split: 'Solid split into two objects. Select one in the list to move it.',
+        hull: 'Convex hull created. Concave details and holes were removed.',
+      };
+      say(`${messages[kind]} Use Undo to go back.`);
+    }
+  } catch (error) { say(error.message || 'Could not complete the solid operation.'); }
+  finally { state.solidBusy = false; renderInspector(); }
 }
 function safeName() {
   return state.project.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim().replace(/[. ]+$/g, '').slice(0, 70) || 'Untitled scene';
@@ -580,9 +711,17 @@ $('#mesh-component-number').addEventListener('change', (event) => {
   const value = event.target.valueAsNumber;
   setMeshSelection(Number.isInteger(value) ? value - 1 : null);
 });
-$('#extrude-face').addEventListener('click', () => applyFaceOperation('extrude'));
-$('#inset-face').addEventListener('click', () => applyFaceOperation('inset'));
+for (const [id, operation] of [['extrude-face', 'extrude'], ['inset-face', 'inset'], ['bevel-face', 'bevel'], ['split-face', 'split'], ['flip-face', 'flip'], ['delete-face', 'delete']]) {
+  $(`#${id}`).addEventListener('click', () => applyFaceOperation(operation));
+}
 $('#subdivide-mesh').addEventListener('click', applySubdivision);
+$('#triangulate-mesh').addEventListener('click', () => applyWholeMeshOperation('triangulate'));
+$('#mirror-mesh').addEventListener('click', () => applyWholeMeshOperation('mirror'));
+$('#boolean-operand').addEventListener('change', () => { const object = selected(); if (object) renderMeshInspector(object); });
+for (const [id, operation] of [['apply-boolean', 'boolean'], ['bevel-edges', 'bevel'], ['split-solid', 'split'], ['convex-hull', 'hull']]) {
+  $(`#${id}`).addEventListener('click', () => applySolidOperation(operation));
+}
+$('#cancel-solid').addEventListener('click', () => state.solidCancel?.());
 $('#mesh-smooth').addEventListener('change', (event) => change(() => { selected().shading = event.target.checked ? 'smooth' : 'flat'; }));
 $('#proportional-enabled').addEventListener('change', (event) => {
   setProportional({ enabled: event.target.checked });

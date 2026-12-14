@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'">
   <title>Forma Studio — Make something dimensional</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
@@ -134,6 +134,41 @@
             <button class="button button-primary mesh-primary" id="enter-mesh-mode" type="button"><svg><use href="#i-cube"/></svg> Edit mesh</button>
             <p class="mesh-note" id="mesh-start-note">Converts the shape to editable geometry; conversion can be undone. Curved shapes use triangular faces.</p>
           </div>
+          <div id="solid-tools" class="property-block">
+            <div class="block-heading"><h3>Solid modeling</h3><span>OBJECT MODE</span></div>
+            <p class="block-subtitle">Expand a tool to shape the selected object. All results can be undone.</p>
+            <fieldset id="solid-fieldset" class="solid-fieldset" aria-label="Solid modeling tools">
+              <details class="model-tool">
+                <summary>Boolean <span>Union · cut · intersect</span></summary>
+                <p class="mesh-note">Combine the selected object with another visible solid at this frame.</p>
+                <label class="field-label" for="boolean-operation">Operation</label>
+                <select class="text-input" id="boolean-operation"><option value="subtract">Subtract operand from selected</option><option value="union">Union</option><option value="intersect">Intersection</option></select>
+                <label class="field-label" for="boolean-operand">Other object</label><select class="text-input" id="boolean-operand"><option value="">Choose an object</option></select>
+                <label class="check-line"><input type="checkbox" id="boolean-hide-operand" checked> Hide the other object after applying</label>
+                <button class="mesh-action" id="apply-boolean" type="button">Apply Boolean <span aria-hidden="true">↗</span></button>
+              </details>
+              <details class="model-tool">
+                <summary>Bevel edges <span>Convex solids</span></summary>
+                <p class="mesh-note">Chamfer all sharp edges of a simple convex solid, such as a Cube. Dense rounded shapes may exceed the limit. Width is in local units.</p>
+                <label class="field-label" for="edge-bevel-width">Bevel width · local units</label><input class="text-input" id="edge-bevel-width" type="number" min="0.001" max="20" step="0.001" value="0.1">
+                <button class="mesh-action" id="bevel-edges" type="button">Bevel all edges <span aria-hidden="true">↗</span></button>
+              </details>
+              <details class="model-tool">
+                <summary>Split solid <span>Plane cut</span></summary>
+                <p class="mesh-note">Cut through the object and create two capped objects in the same position.</p>
+                <label class="field-label" for="split-axis">Split axis · local space</label><select class="text-input" id="split-axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
+                <label class="field-label" for="split-offset">Plane offset · local units</label><input class="text-input" id="split-offset" type="number" min="-1000" max="1000" step="0.1" value="0">
+                <button class="mesh-action" id="split-solid" type="button">Split into two objects <span aria-hidden="true">↗</span></button>
+              </details>
+              <details class="model-tool">
+                <summary>Convex hull <span>Enclose points</span></summary>
+                <p class="mesh-note">Replace the object with its convex envelope. Holes and concave details are lost.</p>
+                <button class="mesh-action" id="convex-hull" type="button">Create convex hull <span aria-hidden="true">↗</span></button>
+              </details>
+            </fieldset>
+            <button class="mesh-action" id="cancel-solid" type="button" hidden>Cancel calculation <span aria-hidden="true">×</span></button>
+            <p class="mesh-note">Boolean, split and edge bevel need closed, outward-facing solids. Disable multi-copy arrays first. Results are baked; Undo restores the original.</p>
+          </div>
           <div id="mesh-controls" hidden>
             <div class="property-block"><div class="block-heading"><h3>Mesh editing</h3><span>LOCAL SPACE</span></div>
               <p class="mesh-count" id="mesh-count">0 vertices · 0 faces</p>
@@ -147,6 +182,17 @@
               <button class="mesh-action" id="extrude-face" type="button" disabled>Extrude face <span aria-hidden="true">↗</span></button>
               <label class="field-label" for="inset-amount">Inset fraction</label><input class="text-input" id="inset-amount" type="number" min="0.01" max="0.9" step="0.05" value="0.25">
               <button class="mesh-action" id="inset-face" type="button" disabled>Inset face <span aria-hidden="true">↗</span></button>
+              <details class="model-tool face-tool">
+                <summary>More face tools <span>Bevel · split · flip</span></summary>
+                <p class="mesh-note">Bevel the face perimeter using an inset fraction and a signed height.</p>
+                <label class="field-label" for="face-bevel-fraction">Bevel inset fraction</label><input class="text-input" id="face-bevel-fraction" type="number" min="0.01" max="0.9" step="0.01" value="0.25">
+                <label class="field-label" for="face-bevel-depth">Bevel height · local units</label><input class="text-input" id="face-bevel-depth" type="number" min="-20" max="20" step="0.1" value="0.2">
+                <button class="mesh-action" id="bevel-face" type="button" disabled>Bevel face perimeter <span aria-hidden="true">↗</span></button>
+                <button class="mesh-action" id="split-face" type="button" disabled>Split face along a diagonal <span aria-hidden="true">↗</span></button>
+                <button class="mesh-action" id="flip-face" type="button" disabled>Flip face direction <span aria-hidden="true">↗</span></button>
+                <button class="mesh-action" id="delete-face" type="button" disabled>Delete face <span aria-hidden="true">↗</span></button>
+                <p class="mesh-note">Splitting cuts off one corner. Deleting leaves a hole; flipping a face can make a solid inconsistent.</p>
+              </details>
             </div>
             <div id="vertex-controls" class="property-block" hidden>
               <div class="block-heading"><h3>Selected vertex</h3><span id="selected-vertex-label">NONE</span></div>
@@ -165,19 +211,26 @@
                 </div>
               </div>
             </div>
-            <div class="property-block"><div class="block-heading"><h3>Refine</h3><span>ALL FACES</span></div><p class="block-subtitle">Split the mesh into smaller connected faces.</p><button class="mesh-action" id="subdivide-mesh" type="button">Subdivide mesh <span aria-hidden="true">↗</span></button><p class="mesh-note">Linear subdivision; it does not smooth the shape.</p></div>
+            <div class="property-block"><div class="block-heading"><h3>Refine</h3><span>WHOLE MESH</span></div><p class="block-subtitle">Split the mesh into smaller connected faces.</p><button class="mesh-action" id="subdivide-mesh" type="button">Subdivide mesh <span aria-hidden="true">↗</span></button><p class="mesh-note">Linear subdivision; it does not smooth the shape.</p>
+              <details class="model-tool face-tool"><summary>More mesh tools <span>Triangles · mirror</span></summary>
+                <button class="mesh-action" id="triangulate-mesh" type="button">Triangulate all faces <span aria-hidden="true">↗</span></button>
+                <label class="field-label" for="mirror-axis">Mirror across local plane</label><select class="text-input" id="mirror-axis"><option value="0">X = 0</option><option value="1">Y = 0</option><option value="2">Z = 0</option></select>
+                <button class="mesh-action" id="mirror-mesh" type="button">Mirror mesh <span aria-hidden="true">↗</span></button>
+                <p class="mesh-note">Mirroring changes geometry around the object's local origin, not its transform.</p>
+              </details>
+            </div>
             <div class="property-block"><div class="block-heading"><div><h3>Surface shading</h3><p class="mesh-note">Smooth shading averages normals across shared vertices; it does not change the shape.</p></div><label class="switch"><input type="checkbox" id="mesh-smooth" aria-label="Smooth mesh shading"><span></span></label></div></div>
           </div>
         </div>
         <div id="pane-material" role="tabpanel" aria-labelledby="tab-material" hidden><div class="property-block first-block"><div class="block-heading"><h3>Surface</h3><span>01</span></div><p class="block-subtitle">A little color goes a long way.</p><label class="field-label" for="material-color">Base color</label><div class="color-control"><input type="color" id="material-color" aria-label="Material color"><span id="color-value">#A78BFA</span><span>●</span></div><label class="slider-label" for="roughness"><span>Roughness</span><output id="roughness-value">0.40</output></label><input class="slider" type="range" id="roughness" min="0" max="1" step="0.01"><label class="slider-label" for="metalness"><span>Metalness</span><output id="metalness-value">0.08</output></label><input class="slider" type="range" id="metalness" min="0" max="1" step="0.01"></div><div class="material-note"><span>✦</span><p><strong>Make it shine.</strong><br>Lower roughness and raise metalness for a polished finish.</p></div></div>
         <div id="pane-scene" role="tabpanel" aria-labelledby="tab-scene" hidden><div class="property-block first-block"><div class="block-heading"><h3>World &amp; light</h3><span><svg class="small-icon"><use href="#i-light"/></svg></span></div><p class="block-subtitle">Set the mood for your whole scene.</p><label class="field-label" for="project-name-input">Project name</label><input id="project-name-input" class="text-input" maxlength="100" autocomplete="off"><label class="field-label" for="background-color">Background</label><div class="color-control"><input type="color" id="background-color" aria-label="Background color"><span id="background-value">#252632</span><span>●</span></div><label class="slider-label" for="ambient"><span>Ambient light</span><output id="ambient-value">1.10</output></label><input class="slider" type="range" id="ambient" min="0" max="3" step="0.05"><label class="slider-label" for="key-light"><span>Key light</span><output id="key-light-value">2.70</output></label><input class="slider" type="range" id="key-light" min="0" max="6" step="0.05"><label class="slider-label" for="exposure"><span>Exposure</span><output id="exposure-value">1.00</output></label><input class="slider" type="range" id="exposure" min="0.1" max="3" step="0.05"></div><div class="material-note"><span>✦</span><p><strong>Quick lighting.</strong><br>These controls affect the realtime viewport and PNG export.</p></div></div>
       </div>
-      <div class="inspector-footer"><span>✳</span> Made for making <span>v0.3</span></div>
+      <div class="inspector-footer"><span>✳</span> Made for making <span>v0.4</span></div>
     </aside>
   </main>
-  <footer class="statusbar"><div><span class="status-light"></span><span id="status-text" role="status">Ready to create</span></div><div><span id="scene-stats">4 objects</span><span class="status-separator"></span><span>Y UP</span><span class="status-separator"></span><span>FORMA STUDIO 0.3</span></div></footer>
+  <footer class="statusbar"><div><span class="status-light"></span><span id="status-text" role="status">Ready to create</span></div><div><span id="scene-stats">4 objects</span><span class="status-separator"></span><span>Y UP</span><span class="status-separator"></span><span>FORMA STUDIO 0.4</span></div></footer>
   <input id="file-input" type="file" accept=".forma,.json,application/json" hidden>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title"><div class="dialog-content"><span class="dialog-symbol">✳</span><h2 id="confirm-title">Save your changes?</h2><p>Your current scene has unsaved changes. Save it before continuing, or discard them.</p><div class="dialog-actions"><button class="button button-ghost" data-confirm="cancel" type="button">Cancel</button><button class="button button-ghost danger" data-confirm="discard" type="button">Discard</button><button class="button button-primary" data-confirm="save" type="button">Save project</button></div></div></dialog>
-  <dialog id="help-dialog" aria-labelledby="help-title"><div class="dialog-content help-content"><button class="dialog-close icon-button" id="close-help" type="button" aria-label="Close help">×</button><span class="panel-kicker">A LITTLE HELPING HAND</span><h2 id="help-title">Your creative space.</h2><p>Forma Studio is an early 3D scene editor, not a replacement for Blender. Add shapes, edit their meshes, adjust materials, create arrays, and animate transforms.</p><div class="shortcut-list"><div><span>Orbit / pan / zoom</span><kbd>Drag / right-drag / scroll</kbd></div><div><span>Front / right / top view</span><kbd>Num 1 / 3 / 7</kbd></div><div><span>Opposite axis views</span><kbd>Ctrl + Num 1 / 3 / 7</kbd></div><div><span>Toggle projection</span><kbd>Num 5</kbd></div><div><span>Select / move / rotate / scale</span><kbd>Q / G / R / S</kbd></div><div><span>Frame selected object</span><kbd>F</kbd></div><div><span>Mesh vertex / face select</span><kbd>1 / 3</kbd></div><div><span>Proportional vertex editing</span><kbd>O</kbd></div><div><span>Extrude / inset / finish mesh</span><kbd>E / I / Esc</kbd></div><div><span>Duplicate / delete</span><kbd>Ctrl D / Delete</kbd></div><div><span>Undo / redo / save</span><kbd>Ctrl Z / Shift Ctrl Z / Ctrl S</kbd></div></div><p class="help-note">Mesh editing selects one face or vertex at a time. Proportional editing affects nearby vertices in local space, including disconnected surfaces. Keyframes animate object transforms only. GLB is a current-frame snapshot. Version 0.2 and 0.3 use version-2 projects that 0.1 cannot open. AI, sculpting, rigging, and ray tracing are not included.</p></div></dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title"><div class="dialog-content help-content"><button class="dialog-close icon-button" id="close-help" type="button" aria-label="Close help">×</button><span class="panel-kicker">A LITTLE HELPING HAND</span><h2 id="help-title">Your creative space.</h2><p>Forma Studio is an early 3D scene editor, not a replacement for Blender. Add shapes, edit their meshes, adjust materials, create arrays, and animate transforms.</p><div class="shortcut-list"><div><span>Orbit / pan / zoom</span><kbd>Drag / right-drag / scroll</kbd></div><div><span>Front / right / top view</span><kbd>Num 1 / 3 / 7</kbd></div><div><span>Opposite axis views</span><kbd>Ctrl + Num 1 / 3 / 7</kbd></div><div><span>Toggle projection</span><kbd>Num 5</kbd></div><div><span>Select / move / rotate / scale</span><kbd>Q / G / R / S</kbd></div><div><span>Frame selected object</span><kbd>F</kbd></div><div><span>Mesh vertex / face select</span><kbd>1 / 3</kbd></div><div><span>Proportional vertex editing</span><kbd>O</kbd></div><div><span>Extrude / inset / finish mesh</span><kbd>E / I / Esc</kbd></div><div><span>Duplicate / delete</span><kbd>Ctrl D / Delete</kbd></div><div><span>Undo / redo / save</span><kbd>Ctrl Z / Shift Ctrl Z / Ctrl S</kbd></div></div><p class="help-note">In Model, object-mode solid tools offer Boolean, edge bevel, split and convex hull; most need clean closed solids and no multi-copy arrays. Edit mesh adds face bevel, diagonal split, flip, delete, triangulate and mirror. Mesh editing selects one face or vertex at a time. Proportional editing also affects nearby disconnected surfaces. Keyframes animate transforms only; GLB is a current-frame snapshot. Versions 0.2–0.4 use version-2 projects that 0.1 cannot open. AI, sculpting, rigging, and ray tracing are not included.</p></div></dialog>
 </body>
 </html>

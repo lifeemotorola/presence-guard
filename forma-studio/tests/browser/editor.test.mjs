@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import AxeBuilder from '@axe-core/playwright';
 import { createStarterProject, createObject } from '../../app/model.js';
+import { createCubeMesh } from '../../app/mesh.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../app');
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -653,9 +654,15 @@ test('undo and redo preserve an orthographic zoom outside perspective camera lim
 
 test('editor panels and help dialog have no automated accessibility violations', async () => {
   const { page, context } = await openPage();
-  for (const state of ['Object', 'Model', 'Model face edit', 'Model vertex edit', 'Model proportional edit', 'Material', 'Scene', 'Help']) {
+  for (const state of ['Object', 'Model', 'Model solid Boolean', 'Model solid tools', 'Model face edit', 'Model face tools', 'Model mesh tools', 'Model vertex edit', 'Model proportional edit', 'Material', 'Scene', 'Help']) {
     if (state === 'Help') await page.getByRole('button', { name: 'Help and shortcuts' }).click();
+    else if (state === 'Model solid Boolean') await page.locator('#boolean-operand').locator('xpath=ancestor::details').locator('summary').click();
+    else if (state === 'Model solid tools') {
+      for (const id of ['bevel-edges', 'split-solid', 'convex-hull']) await page.locator(`#${id}`).locator('xpath=ancestor::details').locator('summary').click();
+    }
     else if (state === 'Model face edit') await page.getByRole('button', { name: 'Edit mesh', exact: true }).click();
+    else if (state === 'Model face tools') await page.locator('#bevel-face').locator('xpath=ancestor::details').locator('summary').click();
+    else if (state === 'Model mesh tools') await page.locator('#triangulate-mesh').locator('xpath=ancestor::details').locator('summary').click();
     else if (state === 'Model vertex edit') await page.getByRole('button', { name: 'Vertex', exact: true }).click();
     else if (state === 'Model proportional edit') await page.getByRole('checkbox', { name: 'Proportional vertex editing' }).check();
     else await page.getByRole('tab', { name: state, exact: true }).click();
@@ -689,4 +696,311 @@ test('desktop, narrow window and small browser layouts remain usable without hor
     assert.deepEqual(errors, []);
     await context.close();
   }
+});
+
+function meshVolume(mesh) {
+  let volume = 0;
+  for (const [a, b, c] of mesh.faces.map((face) => face.map((index) => mesh.vertices[index]))) {
+    volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+  }
+  return volume;
+}
+async function statusContains(page, text) {
+  await page.waitForFunction((value) => document.querySelector('#status-text').textContent.includes(value), text, { timeout: 35000 });
+}
+async function emptyScene(page) {
+  await page.locator('#file-menu summary').click();
+  await page.locator('#new-project').click();
+  if (await page.locator('#confirm-dialog').isVisible()) await page.locator('#confirm-dialog [data-confirm=discard]').click();
+}
+async function savedScene(page) {
+  return JSON.parse((await downloadFrom(page, () => page.locator('#save-project').click())).bytes.toString('utf8'));
+}
+
+test('Boolean uses the current animation frame, hides its operand, and survives undo, save and GLB export', async () => {
+  const { page, context, errors } = await openPage();
+  await emptyScene(page);
+  await page.locator('[data-add=cube]').click();
+  await page.locator('[data-add=cube]').click();
+  await page.locator('#add-key').click();
+  await commitInput(page.locator('#frame-input'), 24);
+  await commitInput(page.getByRole('spinbutton', { name: 'Position X' }), 1);
+  await commitInput(page.locator('#frame-input'), 12);
+  assert.equal(await page.getByRole('spinbutton', { name: 'Position X' }).inputValue(), '0.5');
+  await page.getByRole('button', { name: 'Select Cube 01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#boolean-operand').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#boolean-operand').selectOption({ label: 'Cube 02' });
+  await page.locator('#apply-boolean').click();
+  await statusContains(page, 'Boolean applied');
+  assert.equal(await page.getByRole('button', { name: 'Show Cube 02', exact: true }).count(), 1);
+  let project = await savedScene(page);
+  let target = project.objects.find((item) => item.name === 'Cube 01');
+  const operand = project.objects.find((item) => item.name === 'Cube 02');
+  assert.equal(target.type, 'mesh'); assert.equal(operand.visible, false);
+  assert.deepEqual(operand.keyframes.map((key) => key.frame), [0, 24]);
+  assert.ok(Math.abs(meshVolume(target.mesh) - 0.98) < 1e-8, 'the operand is evaluated at frame 12');
+  const glb = await downloadFrom(page, async () => { await page.locator('.export-menu summary').click(); await page.locator('.export-menu [data-export=glb]').click(); });
+  const length = glb.bytes.readUInt32LE(12);
+  const gltf = JSON.parse(glb.bytes.subarray(20, 20 + length).toString('utf8').trim());
+  assert.equal(gltf.nodes.filter((node) => Number.isInteger(node.mesh)).length, 1, 'only the visible Boolean result is exported');
+  await page.locator('#undo').click();
+  project = await savedScene(page);
+  assert.equal(project.objects.find((item) => item.name === 'Cube 01').type, 'cube');
+  assert.equal(project.objects.find((item) => item.name === 'Cube 02').visible, true);
+  await page.locator('#redo').click();
+  project = await savedScene(page);
+  target = project.objects.find((item) => item.name === 'Cube 01');
+  assert.equal(target.type, 'mesh');
+  assert.ok(Math.abs(meshVolume(target.mesh) - 0.98) < 1e-8);
+  assert.equal(project.objects.find((item) => item.name === 'Cube 02').visible, false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('edge bevel and plane split create editable geometry and are each a single undo step', async () => {
+  const { page, context, errors } = await openPage();
+  await emptyScene(page);
+  await page.locator('[data-add=cube]').click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#bevel-edges').locator('xpath=ancestor::details').locator('summary').click();
+  await commitInput(page.locator('#edge-bevel-width'), 0.2);
+  await page.locator('#bevel-edges').click();
+  await statusContains(page, 'Edges beveled');
+  let project = await savedScene(page);
+  assert.equal(project.objects[0].type, 'mesh');
+  assert.ok(Math.abs(meshVolume(project.objects[0].mesh) - 2.456) < 1e-8);
+  await page.locator('#undo').click();
+  project = await savedScene(page); assert.equal(project.objects[0].type, 'cube');
+  await page.locator('#redo').click();
+  project = await savedScene(page); assert.equal(project.objects[0].type, 'mesh');
+  await page.locator('#undo').click();
+  await page.locator('#split-solid').locator('xpath=ancestor::details').locator('summary').click();
+  await commitInput(page.locator('#split-offset'), 0.1);
+  await page.locator('#split-solid').click();
+  await statusContains(page, 'Solid split into two objects');
+  project = await savedScene(page);
+  assert.equal(project.objects.length, 2);
+  assert.deepEqual(project.objects.map((item) => item.name), ['Cube 01', 'Cube 01 split']);
+  assert.ok(project.objects.every((item) => item.type === 'mesh'));
+  assert.deepEqual(project.objects[0].transform, project.objects[1].transform);
+  assert.ok(Math.abs(meshVolume(project.objects[0].mesh) - 1.176) < 1e-8);
+  assert.ok(Math.abs(meshVolume(project.objects[1].mesh) - 1.568) < 1e-8);
+  await page.locator('#undo').click();
+  project = await savedScene(page); assert.equal(project.objects.length, 1); assert.equal(project.objects[0].type, 'cube');
+  await page.locator('#redo').click();
+  project = await savedScene(page); assert.equal(project.objects.length, 2);
+  const splitFile = Buffer.from(JSON.stringify(project));
+  await emptyScene(page);
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#file-menu summary').click(); await page.locator('#open-project').click();
+  await (await chooser).setFiles({ name: 'split.forma', mimeType: 'application/json', buffer: splitFile });
+  await statusContains(page, 'Project opened');
+  assert.equal(await page.locator('.object-row[role=listitem]').count(), 2);
+  await page.getByRole('button', { name: 'Select Cube 01 split', exact: true }).click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#enter-mesh-mode').click();
+  assert.equal(await page.locator('#mesh-count').textContent(), `${project.objects[1].mesh.vertices.length} vertices · ${project.objects[1].mesh.faces.length} faces`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('face bevel, diagonal split, flip, delete, triangulate and mirror are undoable and persist as version-2 mesh data', async () => {
+  const { page, context, errors } = await openPage();
+  await emptyScene(page);
+  await page.locator('[data-add=cube]').click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#enter-mesh-mode').click();
+  await commitInput(page.getByRole('spinbutton', { name: 'Face number' }), 2);
+  await page.locator('#bevel-face').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#bevel-face').click();
+  assert.equal(await page.locator('#mesh-count').textContent(), '12 vertices · 10 faces');
+  await page.locator('#undo').click();
+  await page.locator('#split-face').click();
+  assert.equal(await page.locator('#mesh-count').textContent(), '8 vertices · 7 faces');
+  await page.locator('#undo').click();
+  await page.locator('#flip-face').click();
+  let project = await savedScene(page);
+  assert.deepEqual(project.objects[0].mesh.faces[1], [7, 6, 5, 4]);
+  await page.locator('#undo').click();
+  await page.locator('#delete-face').click();
+  assert.equal(await page.locator('#mesh-count').textContent(), '8 vertices · 5 faces');
+  await page.locator('#undo').click();
+  await page.locator('#triangulate-mesh').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#triangulate-mesh').click();
+  assert.equal(await page.locator('#mesh-count').textContent(), '8 vertices · 12 faces');
+  await page.locator('#mirror-mesh').click();
+  project = await savedScene(page);
+  assert.equal(project.version, 2);
+  assert.ok(project.objects[0].mesh.faces.every((face) => face.length === 3));
+  assert.equal(project.objects[0].mesh.vertices[0][0], 0.7);
+  await page.locator('#undo').click();
+  project = await savedScene(page); assert.equal(project.objects[0].mesh.vertices[0][0], -0.7);
+  await page.locator('#redo').click();
+  project = await savedScene(page); assert.equal(project.objects[0].mesh.vertices[0][0], 0.7);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('solid tools refuse open meshes, empty cuts and multi-copy arrays without losing the scene', async () => {
+  const { page, context, errors } = await openPage();
+  await emptyScene(page);
+  await page.locator('[data-add=cube]').click();
+  await page.getByRole('checkbox', { name: 'Enable procedural array' }).check();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#split-solid').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#split-solid').click();
+  await statusContains(page, 'Disable the selected object’s multi-copy array');
+  await page.getByRole('tab', { name: 'Object', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Enable procedural array' }).uncheck();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await commitInput(page.locator('#split-offset'), 10);
+  await page.locator('#split-solid').click();
+  await statusContains(page, 'plane must pass through');
+  let project = await savedScene(page); assert.equal(project.objects.length, 1); assert.equal(project.objects[0].type, 'cube');
+  await page.locator('[data-add=plane]').click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await commitInput(page.locator('#split-offset'), 0);
+  await page.locator('#split-solid').click();
+  await statusContains(page, 'closed, consistently wound mesh');
+  project = await savedScene(page); assert.equal(project.objects.length, 2); assert.equal(project.objects[1].type, 'plane');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('embedded solid worker runs from an offline file URL', async () => {
+  const context = await browser.newContext({ viewport: { width: 1500, height: 940 } });
+  const page = await context.newPage(), errors = [], remote = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => { if (/^https?:/.test(request.url())) remote.push(request.url()); });
+  await page.goto(pathToFileURL(resolve(root, 'index.html')).href);
+  await page.locator('#viewport-canvas canvas').waitFor({ timeout: 30000 });
+  await emptyScene(page);
+  await page.locator('[data-add=cube]').click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#split-solid').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#split-solid').click();
+  await statusContains(page, 'Solid split into two objects');
+  assert.equal(await page.locator('.object-row[role=listitem]').count(), 2);
+  assert.deepEqual(remote, [], 'solid calculations do not request the network');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Boolean union and intersection can retain the visible operand; convex hull closes an open cube', async () => {
+  const { page, context, errors } = await openPage();
+  await emptyScene(page);
+  await page.locator('[data-add=cube]').click(); await page.locator('[data-add=cube]').click();
+  await commitInput(page.getByRole('spinbutton', { name: 'Position X' }), 0.5);
+  await page.getByRole('button', { name: 'Select Cube 01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#boolean-operand').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#boolean-operand').selectOption({ label: 'Cube 02' });
+  await page.locator('#boolean-hide-operand').uncheck();
+  await page.locator('#boolean-operation').selectOption('union');
+  await page.locator('#apply-boolean').click(); await statusContains(page, 'Boolean applied');
+  let project = await savedScene(page);
+  assert.ok(Math.abs(meshVolume(project.objects[0].mesh) - 3.724) < 1e-8);
+  assert.equal(project.objects[1].visible, true);
+  await page.locator('#undo').click();
+  await page.locator('#boolean-operation').selectOption('intersect');
+  await page.locator('#apply-boolean').click(); await statusContains(page, 'Boolean applied');
+  project = await savedScene(page);
+  assert.ok(Math.abs(meshVolume(project.objects[0].mesh) - 1.764) < 1e-8);
+  await page.locator('#undo').click();
+  await page.locator('#enter-mesh-mode').click();
+  await commitInput(page.getByRole('spinbutton', { name: 'Face number' }), 2);
+  await page.locator('#delete-face').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#delete-face').click();
+  assert.equal(await page.locator('#mesh-count').textContent(), '8 vertices · 5 faces');
+  await page.locator('#exit-mesh-mode').click();
+  await page.locator('#convex-hull').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#convex-hull').click(); await statusContains(page, 'Convex hull created');
+  project = await savedScene(page);
+  assert.ok(Math.abs(meshVolume(project.objects[0].mesh) - 2.744) < 1e-8);
+  await page.locator('#undo').click();
+  project = await savedScene(page); assert.equal(project.objects[0].mesh.faces.length, 5);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('long solid jobs can be canceled and stale results never replace a changed scene', async () => {
+  const { page, context, errors } = await openPage();
+  await emptyScene(page);
+  await page.locator('[data-add=cube]').click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#split-solid').locator('xpath=ancestor::details').locator('summary').click();
+  await page.evaluate(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      postMessage(data) { setTimeout(() => { try { super.postMessage(data); } catch {} }, 1200); }
+    };
+  });
+  await page.locator('#split-solid').click();
+  await page.locator('#cancel-solid').waitFor({ state: 'visible' });
+  await commitInput(page.locator('#frame-input'), 1);
+  await statusContains(page, 'scene changed during the calculation');
+  assert.equal(await page.locator('.object-row[role=listitem]').count(), 1);
+  await page.locator('#split-solid').click();
+  await page.locator('#cancel-solid').waitFor({ state: 'visible' });
+  await page.locator('#cancel-solid').click();
+  await statusContains(page, 'Solid calculation canceled');
+  const project = await savedScene(page);
+  assert.equal(project.objects.length, 1); assert.equal(project.objects[0].type, 'cube');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Boolean failures leave both operands intact and visible', async () => {
+  const { page, context, errors } = await openPage();
+  await emptyScene(page);
+  await page.locator('[data-add=cube]').click(); await page.locator('[data-add=cube]').click();
+  await page.getByRole('checkbox', { name: 'Enable procedural array' }).check();
+  await page.getByRole('button', { name: 'Select Cube 01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#boolean-operand').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#boolean-operand').selectOption({ label: 'Cube 02' });
+  await page.locator('#apply-boolean').click();
+  await statusContains(page, 'Disable the other object’s multi-copy array');
+  await page.getByRole('button', { name: 'Select Cube 02', exact: true }).click();
+  await page.getByRole('tab', { name: 'Object', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Enable procedural array' }).uncheck();
+  await commitInput(page.getByRole('spinbutton', { name: 'Position X' }), 10);
+  await page.getByRole('button', { name: 'Select Cube 01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#boolean-operand').selectOption({ label: 'Cube 02' });
+  await page.locator('#boolean-operation').selectOption('intersect');
+  await page.locator('#apply-boolean').click();
+  await statusContains(page, 'empty solid');
+  const project = await savedScene(page);
+  assert.ok(project.objects.every((object) => object.type === 'cube' && object.visible));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a split that exceeds the whole-project mesh budget rolls back atomically', async () => {
+  const { page, context, errors } = await openPage();
+  const project = createStarterProject(), target = createObject('cube', 'target', 'Target cube');
+  const mesh = createCubeMesh();
+  mesh.vertices.push(...Array.from({ length: 3999 - mesh.vertices.length }, () => [0, 0, 0]));
+  const fillers = Array.from({ length: 6 }, (_item, index) => {
+    const object = createObject('cube', `filler-${index}`, `Filler ${index}`);
+    object.type = 'mesh'; object.mesh = mesh; object.shading = 'flat'; object.visible = false;
+    return object;
+  });
+  project.objects = [target, ...fillers];
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#file-menu summary').click(); await page.locator('#open-project').click();
+  await (await chooser).setFiles({ name: 'full.forma', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+  await statusContains(page, 'Project opened');
+  await page.getByRole('tab', { name: 'Model', exact: true }).click();
+  await page.locator('#split-solid').locator('xpath=ancestor::details').locator('summary').click();
+  await page.locator('#split-solid').click();
+  await statusContains(page, 'total editable mesh size');
+  assert.equal(await page.locator('.object-row[role=listitem]').count(), 7);
+  assert.equal(await page.locator('#undo').isDisabled(), true, 'a refused edit must not enter history');
+  const saved = await savedScene(page);
+  assert.equal(saved.objects[0].type, 'cube'); assert.equal(saved.objects.length, 7);
+  assert.deepEqual(errors, []);
+  await context.close();
 });

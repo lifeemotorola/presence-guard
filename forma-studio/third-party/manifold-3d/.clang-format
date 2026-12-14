@@ -1,0 +1,2 @@
+# Preserve the unmodified upstream Manifold source and its original formatting.
+DisableFormat: true

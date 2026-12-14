@@ -1,7 +1,7 @@
 /* Forma Studio mesh tests. Copyright (C) 2026 Emmanuel Suah. GPL-2.0-or-later. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCubeMesh, createPlaneMesh, validateMesh, faceNormal, triangulateFace, extrudeFace, insetFace, subdivideMesh, moveVertex, proportionalWeights, moveVertexProportionally, meshFromTriangles, MAX_MESH_VERTICES } from '../app/mesh.js';
+import { createCubeMesh, createPlaneMesh, validateMesh, faceNormal, triangulateFace, extrudeFace, insetFace, subdivideMesh, moveVertex, proportionalWeights, moveVertexProportionally, meshFromTriangles, bevelFace, splitFace, triangulateMesh, flipFace, deleteFace, mirrorMesh, MAX_MESH_VERTICES } from '../app/mesh.js';
 import { createStarterProject, createObject, validateProject, VERSION, PRIMITIVE_TYPES } from '../app/model.js';
 import { primitiveToMesh } from '../app/viewport.js';
 
@@ -185,4 +185,50 @@ test('triangle conversion welds seams and drops degenerate faces', () => {
   assert.equal(mesh.faces.length, 2);
   assert.deepEqual(mesh.faces[0], mesh.faces[1]);
   assert.deepEqual(validateMesh(createPlaneMesh()), createPlaneMesh());
+});
+
+test('face bevel creates a sloped, connected perimeter without mutating the original', () => {
+  const cube = createCubeMesh(), before = JSON.stringify(cube);
+  const bevel = bevelFace(cube, 1, 0.25, 0.2);
+  assert.equal(bevel.vertices.length, 12); assert.equal(bevel.faces.length, 10);
+  for (const index of bevel.faces[1]) assert.ok(Math.abs(bevel.vertices[index][2] - 0.9) < 1e-10);
+  assert.ok(edgeUse(bevel).every((count) => count === 2));
+  assert.equal(JSON.stringify(cube), before);
+  assert.throws(() => bevelFace(cube, 1, 0.25, 0), /depth/);
+  assert.throws(() => bevelFace(cube, 1, 2, 0.2), /fraction/);
+});
+
+test('face split and whole-mesh triangulation preserve polygon winding and connectivity', () => {
+  const cube = createCubeMesh(), split = splitFace(cube, 1);
+  assert.equal(split.vertices.length, 8); assert.equal(split.faces.length, 7);
+  assert.equal(split.faces[1].length, 3); assert.equal(split.faces.at(-1).length, 3);
+  assert.ok(edgeUse(split).every((count) => count === 2));
+  const triangulated = triangulateMesh(cube);
+  assert.equal(triangulated.faces.length, 12);
+  assert.ok(triangulated.faces.every((face) => face.length === 3));
+  assert.ok(edgeUse(triangulated).every((count) => count === 2));
+  assert.throws(() => splitFace(triangulated, 0), /at least four/);
+  const concave = { vertices: [[0, 0, 0], [3, 0, 0], [3, 3, 0], [1.5, 1, 0], [0, 3, 0]], faces: [[0, 1, 2, 3, 4]] };
+  const cut = splitFace(concave, 0);
+  assert.deepEqual(cut.faces.map((face) => face.length).sort(), [3, 4]);
+  assert.ok(faceNormal(cut, 0)[2] > 0 && faceNormal(cut, 1)[2] > 0);
+});
+
+test('flip, delete and mirror make validated undo-friendly copies', () => {
+  const cube = createCubeMesh(), before = JSON.stringify(cube);
+  const flipped = flipFace(cube, 1);
+  assert.deepEqual(faceNormal(flipped, 1), [0, 0, -1]);
+  const removed = deleteFace(cube, 1);
+  assert.equal(removed.faces.length, 5);
+  assert.ok(edgeUse(removed).some((count) => count === 1), 'removing a face leaves an open boundary');
+  assert.throws(() => deleteFace(createPlaneMesh(), 0), /last face/);
+  const separate = { vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0], [3, 0, 0], [2, 1, 0]], faces: [[0, 1, 2], [3, 4, 5]] };
+  assert.deepEqual(deleteFace(separate, 0), { vertices: separate.vertices.slice(3), faces: [[0, 1, 2]] });
+  const asymmetric = moveVertex(cube, 6, 0, 1);
+  const mirrored = mirrorMesh(asymmetric, 0);
+  assert.equal(mirrored.vertices[6][0], -1);
+  assert.ok(edgeUse(mirrored).every((count) => count === 2));
+  assert.deepEqual(mirrorMesh(mirrored, 0), asymmetric, 'two mirrors restore both coordinates and winding');
+  assert.throws(() => mirrorMesh(cube, 3), /axis/);
+  assert.equal(JSON.stringify(cube), before);
 });

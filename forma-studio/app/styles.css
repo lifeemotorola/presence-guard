@@ -37,3 +37,16 @@ dialog{width:min(450px,calc(100% - 32px));padding:0;border:1px solid #514a60;bor
 .project-kind,.viewport-subtitle,.timeline-name>span:last-child,.timeline-fps,.frame-readout,.ruler,.inspector-tabs button,.block-heading>span,.transform-row-head span:last-child,.inspector-footer>span:last-child{color:#a6a0af}
 .inspector-tabs button[aria-selected="true"]{color:#e9e3f4}.help-content .panel-kicker{color:#b5a6c7}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+/* Expandable solid and mesh operations */
+.solid-fieldset{min-width:0;margin:0;padding:0;border:0}
+.model-tool{padding:10px 0;border-top:1px solid #403d4b}
+.model-tool>summary{display:flex;align-items:center;gap:7px;min-height:28px;list-style:none;cursor:pointer;color:#e7e2ef;font-size:11px;font-weight:750}
+.model-tool>summary::-webkit-details-marker{display:none}
+.model-tool>summary:before{content:'▸';color:#bea9ee;transition:transform .15s}
+.model-tool[open]>summary:before{transform:rotate(90deg)}
+.model-tool>summary span{margin-left:auto;color:#aaa3b4;font-size:9px;font-weight:600;text-align:right}
+.model-tool .mesh-note{margin-top:6px}
+.model-tool .mesh-action:last-child{margin-bottom:3px}
+.face-tool{margin-top:16px}
+.check-line{display:flex;align-items:flex-start;gap:7px;margin-top:13px;color:#c8c1d0;font-size:10px;line-height:1.45}
+.check-line input{margin:1px 0 0;accent-color:#b39af2}

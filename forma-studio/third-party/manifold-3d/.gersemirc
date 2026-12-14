@@ -1,0 +1,2 @@
+# Preserve the unmodified upstream Manifold CMake source and its formatting.
+disable_formatting: true
