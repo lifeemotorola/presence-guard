@@ -253,3 +253,67 @@ export function subdivideMesh(mesh) {
   }
   return validateMesh(result);
 }
+
+// Bevel just the selected face perimeter: make an inset ring and lift or lower
+// its inner face along the original normal. The fraction is not a fixed width.
+export function bevelFace(mesh, faceIndex, fraction, depth) {
+  if (!Number.isFinite(depth) || Math.abs(depth) < 0.001 || Math.abs(depth) > 20) throw new Error('Bevel depth must have a magnitude from 0.001 to 20.');
+  const normal = faceNormal(mesh, faceIndex);
+  const result = insetFace(mesh, faceIndex, fraction);
+  for (const index of result.faces[faceIndex]) {
+    result.vertices[index] = result.vertices[index].map((value, axis) => value + normal[axis] * depth);
+  }
+  return validateMesh(result);
+}
+
+// Cut off the first ear found by the existing polygon triangulator. This
+// splits one polygon along an interior diagonal, including concave faces.
+export function splitFace(mesh, faceIndex) {
+  const face = mesh.faces[faceIndex];
+  if (!face) throw new Error('Select a face first.');
+  if (face.length < 4) throw new Error('Select a face with at least four corners to split.');
+  const triangle = triangulateFace(mesh, faceIndex)[0];
+  const remaining = face.filter((index) => index !== triangle[1]);
+  const result = copyMesh(mesh);
+  result.faces[faceIndex] = remaining;
+  result.faces.push(triangle);
+  return validateMesh(result);
+}
+
+export function triangulateMesh(mesh) {
+  const result = { vertices: mesh.vertices.map((vertex) => [...vertex]), faces: [] };
+  for (let index = 0; index < mesh.faces.length; index++) {
+    const triangles = triangulateFace(mesh, index);
+    if (result.faces.length + triangles.length > MAX_MESH_FACES) throw new Error('Triangulation exceeds the mesh face limit.');
+    result.faces.push(...triangles);
+  }
+  return validateMesh(result);
+}
+
+export function flipFace(mesh, faceIndex) {
+  if (!mesh.faces[faceIndex]) throw new Error('Select a face first.');
+  const result = copyMesh(mesh);
+  result.faces[faceIndex].reverse();
+  return validateMesh(result);
+}
+
+// Remove unreferenced vertices after deleting a face so future edits and the
+// project-size budget are not affected by invisible orphaned points.
+export function deleteFace(mesh, faceIndex) {
+  if (!mesh.faces[faceIndex]) throw new Error('Select a face first.');
+  if (mesh.faces.length === 1) throw new Error('Cannot remove the last face; delete the object instead.');
+  const faces = mesh.faces.filter((_face, index) => index !== faceIndex);
+  const used = new Set(faces.flat()), remap = new Map(), vertices = [];
+  mesh.vertices.forEach((vertex, index) => { if (used.has(index)) { remap.set(index, vertices.length); vertices.push([...vertex]); } });
+  return validateMesh({ vertices, faces: faces.map((face) => face.map((index) => remap.get(index))) });
+}
+
+// Reflect geometry across a local coordinate plane while reversing winding so
+// outward-facing surfaces remain outward. Object scale stays positive.
+export function mirrorMesh(mesh, axis) {
+  if (!Number.isInteger(axis) || axis < 0 || axis > 2) throw new Error('Choose a mirror axis.');
+  const result = copyMesh(mesh);
+  for (const vertex of result.vertices) vertex[axis] = vertex[axis] === 0 ? 0 : -vertex[axis];
+  for (const face of result.faces) face.reverse();
+  return validateMesh(result);
+}

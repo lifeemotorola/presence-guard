@@ -94,6 +94,7 @@
 /forma-studio/node_modules/
 /forma-studio/app/bundle.js
 /forma-studio/out/
+/forma-studio/third-party/manifold-3d/build/
 /forma-studio/test-results/
 
 # TypeBloom binaries and test output are built in CI

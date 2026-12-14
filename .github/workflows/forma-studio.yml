@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $folder = 'out/FormaStudio-win32-x64'
-          foreach ($item in @('FormaStudio.exe', 'resources/app.asar', 'LICENSE', 'LICENSES.chromium.html', 'FORMA-LICENSE.txt', 'INSTALL.txt', 'README.md', 'THREE-LICENSE.txt', 'SOURCE/INSTALL.txt', 'SOURCE/app/editor.js', 'SOURCE/app/mesh.js', 'SOURCE/app/viewport.js', 'SOURCE/desktop/main.cjs', 'SOURCE/package-lock.json', 'SOURCE/app/assets/fonts/DM-SANS-LICENSE.txt', 'SOURCE/app/assets/fonts/PLUS-JAKARTA-SANS-LICENSE.txt')) {
+          foreach ($item in @('FormaStudio.exe', 'resources/app.asar', 'LICENSE', 'LICENSES.chromium.html', 'FORMA-LICENSE.txt', 'GPL-3.0.txt', 'INSTALL.txt', 'README.md', 'THREE-LICENSE.txt', 'MANIFOLD-LICENSE.txt', 'MANIFOLD-NOTICES.txt', 'SOURCE/INSTALL.txt', 'SOURCE/app/editor.js', 'SOURCE/app/mesh.js', 'SOURCE/app/viewport.js', 'SOURCE/app/solid.js', 'SOURCE/app/solid-worker.js', 'SOURCE/third-party/manifold-3d/SOURCE-INFO.txt', 'SOURCE/third-party/manifold-3d/src/boolean3.cpp', 'SOURCE/third-party/manifold-3d/bindings/wasm/bindings.cpp', 'SOURCE/desktop/main.cjs', 'SOURCE/package-lock.json', 'SOURCE/app/assets/fonts/DM-SANS-LICENSE.txt', 'SOURCE/app/assets/fonts/PLUS-JAKARTA-SANS-LICENSE.txt')) {
             if (-not (Test-Path (Join-Path $folder $item))) { throw "Missing package file: $item" }
           }
           $info = (Get-Item "$folder/FormaStudio.exe").VersionInfo

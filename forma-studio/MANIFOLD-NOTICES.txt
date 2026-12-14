@@ -1,0 +1,76 @@
+Manifold 4.0.0
+==============
+
+The renderer embeds the manifold-3d JavaScript and WebAssembly package,
+Copyright The Manifold Authors, licensed under Apache License 2.0. See
+MANIFOLD-LICENSE.txt. Forma Studio uses the library without modifying it.
+
+The corresponding Manifold core and WebAssembly-binding source for release
+v4.0.0 (commit 2800e3b453e4c16b4c28530d8cdaa6451d423369) is included in
+SOURCE/third-party/manifold-3d/. See its SOURCE-INFO.txt for build instructions
+and the full upstream source location.
+
+Manifold's source also includes the following notices:
+
+SVD implementation (src/svd.h)
+-------------------------------
+
+MIT License
+
+Copyright (c) 2019 wi-re
+Copyright 2023 The Manifold Authors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Disjoint sets (src/disjoint_sets.h)
+----------------------------------
+
+From https://github.com/wjakob/dset, changed by Manifold to add connected
+component computation.
+
+Copyright (c) 2015 Wenzel Jakob <wenzel@inf.ethz.ch>
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+claim that you wrote the original software. If you use this software
+in a product, an acknowledgment in the product documentation would be
+appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+Mathematical helpers (include/manifold/math.h)
+----------------------------------------------
+
+Adapted from FreeBSD msun implementations via musl libc sources.
+
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+Developed at SunPro/SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this software is freely
+granted, provided that this notice is preserved.
+
+Documentation for join types in include/manifold/common.h is adapted from
+Clipper2 documentation (Copyright © 2010-2023 Angus Johnson).

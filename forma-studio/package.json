@@ -1,11 +1,11 @@
 {
   "name": "forma-studio",
   "productName": "Forma Studio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A friendly, offline 3D scene and motion studio for Windows.",
   "main": "desktop/main.cjs",
   "author": "Emmanuel Suah",
-  "license": "GPL-2.0-or-later",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,6 +21,7 @@
     "@electron/packager": "20.3.0",
     "electron": "45.2.1",
     "esbuild": "0.25.12",
+    "manifold-3d": "4.0.0",
     "playwright-core": "1.64.0",
     "three": "0.180.0"
   }

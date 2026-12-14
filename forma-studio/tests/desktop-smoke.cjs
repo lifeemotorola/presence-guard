@@ -78,6 +78,7 @@ async function launch(exe, env) {
   const sceneA = path.join(temp, 'scene A.forma'), sceneB = path.join(temp, 'scene B.forma');
   const invalid = path.join(temp, 'invalid.forma'), large = path.join(temp, 'large.forma');
   const legacyFile = path.join(temp, 'legacy-v1.forma'), migratedFile = path.join(temp, 'migrated-v2.forma');
+  const solidFile = path.join(temp, 'solid-split.forma');
   const glb = path.join(temp, 'snapshot.glb'), png = path.join(temp, 'viewport.png');
   let desktop;
   try {
@@ -255,6 +256,37 @@ async function launch(exe, env) {
     await page.getByRole('button', { name: 'Edit mesh', exact: true }).click();
     assert.equal(await page.locator('#mesh-count').textContent(), '16 vertices · 14 faces');
 
+    // Exercise the embedded worker from Electron's packaged file:// origin,
+    // then save, reopen, and verify both halves as ordinary editable meshes.
+    phase = 'offline solid tools and reopen';
+    await page.locator('#exit-mesh-mode').click();
+    await page.getByRole('button', { name: 'Sphere', exact: true }).click();
+    await page.getByRole('tab', { name: 'Model', exact: true }).click();
+    await page.locator('#split-solid').locator('xpath=ancestor::details').locator('summary').click();
+    await page.locator('#split-solid').click();
+    await waitStatus(page, 'Solid split into two objects');
+    assert.equal(await page.locator('.object-row[role=listitem]').count(), 7);
+    await page.locator('#undo').click();
+    assert.equal(await page.locator('.object-row[role=listitem]').count(), 6);
+    await page.locator('#redo').click();
+    assert.equal(await page.locator('.object-row[role=listitem]').count(), 7);
+    await choose(desktop, 'savePath', solidFile);
+    await menuAction(page, '#save-as');
+    const solids = await readProject(solidFile, (value) => value.objects.length === 7);
+    const sphere = solids.objects.find((item) => item.name === 'Sphere 02');
+    const half = solids.objects.find((item) => item.name === 'Sphere 02 split');
+    assert.equal(sphere.type, 'mesh'); assert.equal(half.type, 'mesh');
+    assert.ok(sphere.mesh.faces.length > 0 && half.mesh.faces.length > 0);
+    await page.waitForFunction(() => !document.querySelector('#save-project').disabled);
+    await choose(desktop, 'openPath', solidFile);
+    await menuAction(page, '#open-project');
+    await waitStatus(page, 'Project opened');
+    await page.getByRole('button', { name: 'Select Sphere 02 split', exact: true }).click();
+    await page.getByRole('tab', { name: 'Model', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit mesh', exact: true }).click();
+    assert.match(await page.locator('#mesh-count').textContent(), /vertices · .* faces/);
+    assert.deepEqual(errors, []);
+
     // Closing a dirty window invokes the host's warning. Cancel preserves the
     // scene; discard closes the real BrowserWindow.
     phase = 'unsaved-close protection';
@@ -262,7 +294,7 @@ async function launch(exe, env) {
     await page.evaluate(() => window.close());
     await eventually(async () => (await desktop.evaluate(() => globalThis.__formaTestDialogs.warnings.length)) > 0, 'unsaved-close warning');
     assert.equal(page.isClosed(), false, 'Cancel must keep the dirty window open');
-    assert.equal(await page.locator('.object-row[role=listitem]').count(), 6);
+    assert.equal(await page.locator('.object-row[role=listitem]').count(), 8);
     await choose(desktop, 'confirm', 1);
     const closed = page.waitForEvent('close', { timeout: 30000 });
     await page.evaluate(() => window.close()).catch(() => {});
@@ -270,7 +302,7 @@ async function launch(exe, env) {
     assert.deepEqual(errors, []);
     await desktop.close().catch(() => {});
     desktop = null;
-    console.log('Packaged Windows app: sandbox, offline renderer, proportional mesh editing, orthographic views, arrays, animation, project migration and save/open, size limits, GLB/PNG, restart and unsaved-close protection passed.');
+    console.log('Packaged Windows app: sandbox, offline solid split and undo, proportional mesh editing, orthographic views, arrays, animation, project migration and save/open, size limits, GLB/PNG, restart and unsaved-close protection passed.');
   } finally {
     if (desktop) {
       await choose(desktop, 'confirm', 1).catch(() => {});

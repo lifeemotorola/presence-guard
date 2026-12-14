@@ -1,0 +1,33 @@
+Manifold source used by Forma Studio
+===================================
+
+This is the unmodified core, headers, CMake files and WebAssembly bindings
+from Manifold 4.0.0, tag v4.0.0, commit
+2800e3b453e4c16b4c28530d8cdaa6451d423369. Examples, tests and unrelated
+bindings have been omitted. The complete upstream source is available at:
+
+https://github.com/elalish/manifold/tree/2800e3b453e4c16b4c28530d8cdaa6451d423369
+https://github.com/elalish/manifold/archive/2800e3b453e4c16b4c28530d8cdaa6451d423369.tar.gz
+
+Copyright The Manifold Authors and contributors; see LICENSE and the individual
+source-file notices. These files are Apache-2.0 except where noted in their
+headers. Additional notices are reproduced in ../../MANIFOLD-NOTICES.txt.
+
+Normally Forma's build uses the precompiled manifold-3d@4.0.0 npm package
+pinned in ../../package-lock.json, then embeds its JavaScript and WASM in the
+local renderer bundle. To build replacement WebAssembly from this source, use
+Emscripten 5.0.2 and CMake, for example from this directory:
+
+  emcmake cmake -S . -B ../../out/manifold-build -DCMAKE_BUILD_TYPE=MinSizeRel \
+    -DMANIFOLD_STRICT=ON -DMANIFOLD_PAR=OFF -DMANIFOLD_TEST=OFF \
+    -DMANIFOLD_CBIND=OFF -DMANIFOLD_DOWNLOADS=OFF
+  cmake --build ../../out/manifold-build --target manifoldjs
+
+After installing Forma's npm dependencies, copy the resulting
+../../out/manifold-build/bindings/wasm/manifold.js and manifold.wasm over the corresponding files
+in ../../node_modules/manifold-3d/, then run `npm run build` from Forma's
+root. This substitutes your build for the pinned precompiled dependency in the
+renderer. CMake and the Emscripten toolchain are separate build dependencies;
+the application does not need either at runtime. The build flags above omit
+upstream tests and unrelated bindings, and may not produce byte-identical WASM
+to the npm package.
