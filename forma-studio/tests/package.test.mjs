@@ -25,7 +25,7 @@ test('portable staging preserves Electron notices and includes the source needed
       'SOURCE/INSTALL.txt', 'SOURCE/LICENSE', 'SOURCE/GPL-3.0.txt', 'SOURCE/MANIFOLD-LICENSE.txt', 'SOURCE/MANIFOLD-NOTICES.txt',
       'SOURCE/package.json', 'SOURCE/package-lock.json', 'SOURCE/app/editor.js', 'SOURCE/app/mesh.js', 'SOURCE/app/model.js',
       'SOURCE/app/viewport.js', 'SOURCE/app/solid.js', 'SOURCE/app/solid-worker.js', 'SOURCE/desktop/main.cjs', 'SOURCE/scripts/stage-release.cjs',
-      'SOURCE/third-party/manifold-3d/SOURCE-INFO.txt', 'SOURCE/third-party/manifold-3d/LICENSE', 'SOURCE/third-party/manifold-3d/src/boolean3.cpp',
+      'SOURCE/third-party/manifold-3d/SOURCE-INFO.txt', 'SOURCE/third-party/manifold-3d/LICENSE', 'SOURCE/third-party/manifold-3d/.clang-format', 'SOURCE/third-party/manifold-3d/.gersemirc', 'SOURCE/third-party/manifold-3d/src/boolean3.cpp',
       'SOURCE/third-party/manifold-3d/include/manifold/manifold.h', 'SOURCE/third-party/manifold-3d/bindings/wasm/bindings.cpp',
       'SOURCE/app/assets/fonts/DM-SANS-LICENSE.txt', 'SOURCE/app/assets/fonts/PLUS-JAKARTA-SANS-LICENSE.txt']) {
       await access(join(folder, file));
