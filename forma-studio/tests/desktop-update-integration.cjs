@@ -44,9 +44,13 @@ function stopProcessTree(pid) {
   if (process.platform !== 'win32' || !exe || !feed || !installer || !project) throw new Error('The installed app, local feed, installer and project paths are required on Windows.');
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'forma-update-integration-'));
   let desktop, restartedPid, phase = 'launch';
+  const appLog = [];
   try {
     desktop = await electron.launch({ executablePath: exe, env: { ...process.env, FORMA_TEST_DATA_DIR: path.join(temp, 'profile'), FORMA_TEST_SOFTWARE_GL: '1' }, timeout: 120000 });
-    desktop.on('console', (message) => console.log(`[app] ${message.text()}`));
+    desktop.on('console', (message) => {
+      const text = message.text(); appLog.push(text); if (appLog.length > 20) appLog.shift();
+      console.log(`[app] ${text}`);
+    });
     const oldPid = desktop.process()?.pid;
     if (!oldPid) throw new Error('Could not determine the original app process.');
     const page = await desktop.firstWindow({ timeout: 120000 });
@@ -129,7 +133,12 @@ function stopProcessTree(pid) {
     stopProcessTree(restartedPid); restartedPid = null;
     console.log('Installed updater: local HTTPS fixture, checksum rejection, full download, save, actual NSIS launch and restart passed.');
   } catch (error) {
-    console.error(`Installed updater integration failed during ${phase}:`, error);
+    const detail = [`During ${phase}: ${error.stack || error}`, ...appLog.slice(-8)].join('\n').slice(0, 10000);
+    console.error(detail);
+    if (process.env.GITHUB_ACTIONS) {
+      const escaped = detail.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+      console.error(`::error title=Installed updater integration::${escaped}`);
+    }
     throw error;
   } finally {
     if (desktop) await desktop.close().catch(() => {});
