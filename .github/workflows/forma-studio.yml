@@ -111,11 +111,20 @@ jobs:
           $env:FORMA_EXE = Join-Path $target 'FormaStudio.exe'
           node tests/desktop-updates-smoke.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Installed update UI smoke test failed' }
+          # Exercise the real downloader, checksum rejection, installer launch
+          # and restart against local HTTPS responses using this build's EXE.
+          $env:FORMA_UPDATE_FEED = (Resolve-Path 'out/updates/forma-studio.yml').Path
+          $env:FORMA_UPDATE_SETUP = $installer
+          $env:FORMA_UPDATE_PROJECT = Join-Path $target 'resources/personal/saved-before-update.forma'
+          node tests/desktop-update-integration.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Installed updater integration test failed' }
+          if ((Get-Content $personal -Raw) -ne 'personal project sentinel') { throw 'Online update damaged a personal project' }
+          if (-not (Test-Path $env:FORMA_UPDATE_PROJECT)) { throw 'The project saved before restart is missing' }
           $uninstaller = Join-Path $target 'Uninstall FormaStudio.exe'
           $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($process.ExitCode)" }
           if (Test-Path (Join-Path $target 'FormaStudio.exe')) { throw 'Uninstall left the managed executable behind' }
-          if ((Get-Content $personal -Raw) -ne 'personal project sentinel') { throw 'Uninstall damaged a personal project' }
+          if ((Get-Content $personal -Raw) -ne 'personal project sentinel' -or -not (Test-Path $env:FORMA_UPDATE_PROJECT)) { throw 'Uninstall damaged a personal project' }
       - name: Upload installer and update channel
         uses: actions/upload-artifact@v4
         with:
