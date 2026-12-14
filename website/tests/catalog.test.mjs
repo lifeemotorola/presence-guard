@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { PRODUCTS, CATEGORIES, GITHUB, fallbackUrl, workflowUrl, releaseAssetUrl, artifactName } from '../catalog.js';
-import { isEligibleRun, matchesArtifact, sameDigest, publishedBuildIsNewer, writeVerifiedArchive, readPreviousMetadata, releaseBody } from '../scripts/publish-lib.mjs';
+import { isEligibleRun, matchesArtifact, sameDigest, publishedBuildIsNewer, buildProvenance, writeVerifiedArchive, readPreviousMetadata, releaseBody } from '../scripts/publish-lib.mjs';
 
 const digest = `sha256:${'a'.repeat(64)}`;
 const goodRun = {
@@ -102,6 +102,22 @@ test('unchanged releases are not replaced and provenance is preserved safely', (
   assert.doesNotMatch(releaseBody([product], [], metadata), /Download ZIP\]/);
 });
 
+test('published Forma installer remains visible when only a portable artifact is refreshed', () => {
+  const product = PRODUCTS.find((item) => item.id === 'forma-studio');
+  const metadata = buildProvenance(product, goodRun, goodArtifact, { updateVersion: '0.5.0' });
+  assert.equal(metadata.updateVersion, '0.5.0');
+  const assets = [
+    { name: product.asset, state: 'uploaded', digest },
+    { name: 'FormaStudio-Setup-0.5.0.exe', state: 'uploaded' },
+    { name: 'forma-studio.yml', state: 'uploaded' },
+  ];
+  const body = releaseBody([product], assets, { [product.id]: metadata });
+  assert.match(body, /Download the update-enabled Windows installer 0\.5\.0/);
+  assert.doesNotMatch(releaseBody([product], assets.slice(0, 2), { [product.id]: metadata }), /update-enabled Windows installer/);
+  assert.equal(buildProvenance(product, goodRun, goodArtifact, { updateVersion: '../bad' }).updateVersion, undefined);
+  assert.equal(buildProvenance(PRODUCTS[0], goodRun, goodArtifact, { updateVersion: '0.5.0' }).updateVersion, undefined);
+});
+
 test('important compatibility and installation limits remain visible', () => {
   const get = (id) => PRODUCTS.find((product) => product.id === id);
   assert.match(get('scenetrace').detail, /does not control your broadcast/i);
@@ -125,6 +141,9 @@ test('important compatibility and installation limits remain visible', () => {
   assert.match(get('forma-studio').steps.join(' '), /0\.2 and 0\.3 projects cannot be opened in 0\.1/i);
   assert.match(get('forma-studio').note, /current-frame/i);
   assert.match(get('forma-studio').note, /unsigned/i);
+  assert.match(get('forma-studio').note, /only the installed edition supports in-app updates/i);
+  assert.equal(get('forma-studio').installerAsset, `FormaStudio-Setup-${get('forma-studio').version}.exe`);
+  assert.equal(get('forma-studio').installerArtifact, 'forma-studio-online-update');
   assert.match(get('onair-twin').note, /does not perform failover/i);
   for (const id of ['face-retouch', 'export-kit']) {
     assert.match(get(id).compatibility, /UXP Developer Tool/);

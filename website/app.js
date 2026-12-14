@@ -38,11 +38,15 @@ const guideUrl = (product) => `${GITHUB}/blob/main/${product.guide}`;
 const shortPlatform = (product) => product.category === 'photoshop' ? 'Photoshop · UXP' : product.category === 'apps' ? 'Windows x64' : product.id === 'presence-guard' ? 'Windows · OBS 31.1' : 'Windows · OBS 33';
 
 function getDownload(product) {
-  if (publicAssets.has(product.asset)) {
-    return { direct: true, href: releaseAssetUrl(product), label: 'Download', title: `Download ${product.name} ZIP` };
+  if (product.installerAsset && publicAssets.has(product.installerAsset)) {
+    return { direct: true, installer: true, href: `${GITHUB}/releases/download/${DOWNLOAD_TAG}/${product.installerAsset}`, label: 'Download', title: `Download ${product.name} installer` };
   }
-  return { direct: false, href: fallbackUrl(product), label: 'Get build', title: `Open the ${product.name} build on GitHub` };
+  if (publicAssets.has(product.asset)) {
+    return { direct: true, installer: false, href: releaseAssetUrl(product), label: 'Download', title: `Download ${product.name} ZIP` };
+  }
+  return { direct: false, installer: false, href: fallbackUrl(product), label: 'Get build', title: `Open the ${product.name} build on GitHub` };
 }
+const downloadCaption = (download) => download.installer ? 'Download installer' : download.direct ? 'Download ZIP' : 'Open GitHub build';
 
 function downloadAttributes(product) {
   const info = getDownload(product);
@@ -96,9 +100,13 @@ function renderGrid() {
 
 function sourceText(product) {
   if (getDownload(product).direct) {
-    return `The ZIP is hosted on GitHub Releases. <a href="${GITHUB}/releases/tag/${DOWNLOAD_TAG}" target="_blank" rel="noopener noreferrer">See build provenance and checksums ↗</a>`;
+    const kind = getDownload(product).installer ? 'installer' : 'ZIP';
+    return `The ${kind} is hosted on GitHub Releases. <a href="${GITHUB}/releases/tag/${DOWNLOAD_TAG}" target="_blank" rel="noopener noreferrer">See build provenance and checksums ↗</a>`;
   }
-  return `On GitHub, open a successful <strong>main</strong> run and scroll to <strong>Artifacts</strong>. Choose <code>${escapeHtml(artifactName(product))}</code>. Sign-in may be required and artifacts can expire. <a href="${workflowUrl(product)}" target="_blank" rel="noopener noreferrer">See all builds ↗</a>`;
+  const artifacts = product.installerArtifact
+    ? `Choose <code>${escapeHtml(product.installerArtifact)}</code> for the installer or <code>${escapeHtml(artifactName(product))}</code> for the portable ZIP.`
+    : `Choose <code>${escapeHtml(artifactName(product))}</code>.`;
+  return `On GitHub, open a successful <strong>main</strong> run and scroll to <strong>Artifacts</strong>. ${artifacts} Sign-in may be required and artifacts can expire. <a href="${workflowUrl(product)}" target="_blank" rel="noopener noreferrer">See all builds ↗</a>`;
 }
 
 function renderDialog(product) {
@@ -110,8 +118,9 @@ function renderDialog(product) {
     <h3 class="dialog-section-title">A few steps to get started</h3>
     <ol class="dialog-steps">${product.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>
     <div class="dialog-note"><strong>Good to know.</strong> ${escapeHtml(product.note)}</div>
-    <div class="dialog-actions"><a class="button button-dark dialog-download" ${downloadAttributes(product)}>${download.direct ? 'Download ZIP' : 'Open GitHub build'} <span aria-hidden="true">↗</span></a><a class="dialog-guide" href="${escapeHtml(guideUrl(product))}" target="_blank" rel="noopener noreferrer">Read the full guide ↗</a></div>
-    <p class="dialog-source">${sourceText(product)}</p>
+    <div class="dialog-actions"><a class="button button-dark dialog-download" ${downloadAttributes(product)}>${downloadCaption(download)} <span aria-hidden="true">↗</span></a><a class="dialog-guide" href="${escapeHtml(guideUrl(product))}" target="_blank" rel="noopener noreferrer">Read the full guide ↗</a></div>
+    ${product.installerAsset ? `<p class="dialog-source portable-alternative" ${download.installer && publicAssets.has(product.asset) ? '' : 'hidden'}><a href="${escapeHtml(releaseAssetUrl(product))}">Download the portable ZIP instead ↗</a> (manual updates).</p>` : ''}
+    <p class="dialog-source download-source">${sourceText(product)}</p>
   </div>`;
 }
 
@@ -136,17 +145,20 @@ function refreshDialogDownload() {
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
   }
-  link.innerHTML = `${download.direct ? 'Download ZIP' : 'Open GitHub build'} <span aria-hidden="true">↗</span>`;
-  dialog.querySelector('.dialog-source').innerHTML = sourceText(activeProduct);
+  link.innerHTML = `${downloadCaption(download)} <span aria-hidden="true">↗</span>`;
+  const portable = dialog.querySelector('.portable-alternative');
+  if (portable) portable.hidden = !download.installer || !publicAssets.has(activeProduct.asset);
+  dialog.querySelector('.download-source').innerHTML = sourceText(activeProduct);
 }
 
 function updateStatus() {
   const message = status.querySelector('p');
   if (availability === 'checking') return;
-  if (publicAssets.size === PRODUCTS.length) {
-    message.textContent = 'Direct ZIPs are hosted on GitHub Releases. Some Windows builds are unsigned; check the requirements, guide, and published checksums before running them.';
-  } else if (publicAssets.size > 0) {
-    message.textContent = `${publicAssets.size} of ${PRODUCTS.length} ZIPs are available directly. Other links open GitHub Actions, where sign-in may be required and artifacts can expire.`;
+  const directCount = PRODUCTS.filter((product) => publicAssets.has(product.asset) || (product.installerAsset && publicAssets.has(product.installerAsset))).length;
+  if (directCount === PRODUCTS.length) {
+    message.textContent = 'Direct downloads are hosted on GitHub Releases. Some Windows builds are unsigned; check the requirements, guide, and published checksums before running them.';
+  } else if (directCount > 0) {
+    message.textContent = `${directCount} of ${PRODUCTS.length} tools are available directly. Other links open GitHub Actions, where sign-in may be required and artifacts can expire.`;
   } else {
     message.textContent = 'Direct downloads could not be checked or are not yet available. Build links open GitHub Actions; sign-in may be required and artifacts can expire.';
   }
@@ -162,7 +174,7 @@ async function checkDownloads() {
     if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
     const release = await response.json();
     if (!Array.isArray(release.assets) || release.draft) throw new Error('Invalid release response');
-    const expected = new Set(PRODUCTS.map((product) => product.asset));
+    const expected = new Set(PRODUCTS.flatMap((product) => [product.asset, product.installerAsset].filter(Boolean)));
     publicAssets = new Set(release.assets.filter((asset) => asset.state === 'uploaded' && expected.has(asset.name)).map((asset) => asset.name));
     availability = 'ready';
   } catch {

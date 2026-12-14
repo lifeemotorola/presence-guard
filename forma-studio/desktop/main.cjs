@@ -2,8 +2,10 @@
 'use strict';
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const { existsSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const { app, BrowserWindow, Menu, dialog, ipcMain, session } = require('electron');
+const { UpdateController, allowedUpdateRequest } = require('./updater.cjs');
 
 app.setName('Forma Studio');
 app.setAppUserModelId('com.emmanuelsuah.formastudio');
@@ -19,6 +21,7 @@ if (process.env.FORMA_TEST_DATA_DIR) app.setPath('userData', path.resolve(proces
 let mainWindow = null;
 let currentProjectPath = null;
 let pendingProjectPath = null;
+let updates = null;
 const PROJECT_LIMIT = 10 * 1024 * 1024;
 const EXPORT_LIMIT = 100 * 1024 * 1024;
 function trusted(event) {
@@ -88,6 +91,38 @@ ipcMain.handle('forma:export', async (event, kind, bytes, name) => {
   return { canceled: false };
 });
 
+// The bridge exposes actions, never arbitrary URLs, paths, or executable names.
+ipcMain.handle('forma:updates-state', (event) => { trusted(event); return updates.snapshot(); });
+ipcMain.handle('forma:updates-check', (event) => { trusted(event); return updates.check(); });
+ipcMain.handle('forma:updates-download', (event) => { trusted(event); return updates.download(); });
+ipcMain.handle('forma:updates-install', (event) => { trusted(event); return updates.install(); });
+ipcMain.handle('forma:updates-auto-check', (event, enabled) => { trusted(event); return updates.setAutoCheck(enabled); });
+
+async function createUpdates() {
+  // Only the installer adds this marker. Running the portable ZIP must never
+  // silently install another copy or replace files in the user's folder.
+  const supported = process.platform === 'win32' && app.isPackaged && existsSync(path.join(process.resourcesPath, 'forma-installed-updates'));
+  let autoCheck = false;
+  const settingsPath = path.join(app.getPath('userData'), 'update-settings.json');
+  if (supported) {
+    try {
+      const info = await fs.stat(settingsPath);
+      if (info.isFile() && info.size <= 4096) autoCheck = JSON.parse(await fs.readFile(settingsPath, 'utf8')).autoCheck === true;
+    } catch { /* first run or invalid settings: do not check automatically */ }
+    // electron-updater uses this separate, in-memory session. The renderer's
+    // default session stays completely offline. Restrict redirects as well as
+    // the initial feed request to GitHub's release hosts.
+    const updaterSession = session.fromPartition('electron-updater', { cache: false });
+    updaterSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowedUpdateRequest(details.url) }));
+  }
+  const updater = supported ? require('electron-updater').autoUpdater : null;
+  return new UpdateController({
+    updater, supported, currentVersion: app.getVersion(), autoCheck,
+    savePreference: (enabled) => writeAtomically(settingsPath, JSON.stringify({ autoCheck: enabled })),
+    notify: (value) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('forma:updates-changed', value); },
+  });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1500, height: 940, minWidth: 1000, minHeight: 700,
@@ -115,13 +150,19 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
-    // Forma is offline; local project files are accessed only via the narrow IPC bridge.
+    // The editor remains offline; only the separate, explicitly enabled updater
+    // session can reach the fixed GitHub release feed.
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, callback) => callback({ cancel: true }));
+    updates = await createUpdates();
+    // The packaged smoke test can stub only network/installer actions through
+    // Electron's main-process debugger; this is never exposed to the renderer.
+    if (process.env.FORMA_TEST_DATA_DIR) globalThis.__formaTestUpdates = updates;
     createWindow();
+    if (updates.snapshot().autoCheck) mainWindow.webContents.once('did-finish-load', () => { void updates.check(); });
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
 }

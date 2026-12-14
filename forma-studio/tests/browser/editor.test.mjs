@@ -1004,3 +1004,62 @@ test('a split that exceeds the whole-project mesh budget rolls back atomically',
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('browser preview explains that the installable edition is needed for updates', async () => {
+  const { page, context, errors } = await openPage();
+  await page.locator('#file-menu summary').click();
+  await page.getByRole('button', { name: /Software updates/ }).click();
+  assert.match(await page.locator('#updates-status').textContent(), /installable Windows edition/i);
+  assert.equal(await page.locator('#updates-check').isDisabled(), true);
+  assert.equal(await page.locator('#updates-auto').isDisabled(), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('update dialog checks, downloads and protects unsaved work before restarting', async () => {
+  const context = await browser.newContext({ viewport: { width: 1500, height: 940 } });
+  await context.addInitScript(() => {
+    let value = { supported: true, currentVersion: '0.5.0', autoCheck: false, phase: 'idle', version: null, size: null, percent: null };
+    let listener = () => {};
+    const send = (next) => { value = { ...value, ...next }; listener(value); return { ...value }; };
+    window.updateCalls = [];
+    window.forma = {
+      saveProject: async (text) => { window.updateSaved = text; return { canceled: false }; },
+      updates: {
+        state: async () => ({ ...value }), onChange: (fn) => { listener = fn; },
+        setAutoCheck: async (autoCheck) => send({ autoCheck }),
+        check: async () => { window.updateCalls.push('check'); return send({ phase: 'available', version: '0.6.0', size: 10485760 }); },
+        download: async () => { window.updateCalls.push('download'); send({ phase: 'downloading', percent: 37 }); return send({ phase: 'downloaded', percent: 100 }); },
+        install: async () => { window.updateCalls.push('install'); return send({ phase: 'installing' }); },
+      },
+    };
+  });
+  const page = await context.newPage(); const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.locator('#viewport-canvas canvas').waitFor({ timeout: 30000 });
+  await page.locator('#file-menu summary').click(); await page.locator('#open-updates').click();
+  assert.equal(await page.locator('#updates-auto').isChecked(), false);
+  await page.locator('#updates-auto').check();
+  assert.equal(await page.locator('#updates-auto').isChecked(), true);
+  await page.locator('#updates-check').click();
+  assert.match(await page.locator('#updates-status').textContent(), /0\.6\.0.*10 MiB/);
+  const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  assert.deepEqual(accessibility.violations.map((violation) => violation.id), [], JSON.stringify(accessibility.violations, null, 2));
+  await page.locator('#updates-download').click();
+  assert.match(await page.locator('#updates-status').textContent(), /ready/i);
+  await page.locator('#updates-close').click();
+  await page.getByRole('button', { name: 'Cube', exact: true }).click();
+  await page.locator('#file-menu summary').click(); await page.locator('#open-updates').click();
+  await page.locator('#updates-install').click();
+  await page.locator('#confirm-dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.deepEqual(await page.evaluate(() => window.updateCalls), ['check', 'download']);
+  assert.equal(await page.locator('#dirty-indicator').isVisible(), true);
+  await page.locator('#updates-install').click();
+  await page.locator('#confirm-dialog').getByRole('button', { name: 'Save project', exact: true }).click();
+  assert.deepEqual(await page.evaluate(() => window.updateCalls), ['check', 'download', 'install']);
+  assert.ok(JSON.parse(await page.evaluate(() => window.updateSaved)).objects.some((item) => item.name === 'Cube 01'));
+  assert.match(await page.locator('#updates-status').textContent(), /Starting the installer/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

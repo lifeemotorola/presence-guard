@@ -1,4 +1,4 @@
-FORMA STUDIO 0.4 — WINDOWS QUICK START
+FORMA STUDIO 0.5 — WINDOWS QUICK START
 By Emmanuel Suah
 
 Forma Studio is an early offline 3D scene editor. It is not Blender and does
@@ -8,10 +8,12 @@ REQUIREMENTS: Windows 10 or 11, 64-bit, a mouse, and a graphics driver with
 WebGL 2 support. Performance varies by GPU and scene complexity. No account
 or subscription is needed after downloading the app.
 
-1. Right-click the downloaded ZIP and select Extract All. Use a writable local
-   folder, such as Documents\Forma Studio. Do not run the EXE inside the ZIP.
-2. Open the extracted folder and double-click FormaStudio.exe. Keep all files
-   and folders together; this is a portable folder, not a single-file app.
+1. For in-app updates, run the Forma Studio setup EXE once; it installs for
+   your Windows user. Open Forma Studio from the Start menu or desktop shortcut.
+   The installer and updates are unsigned. See WINDOWS SECURITY below.
+2. Alternatively, extract the portable ZIP to a writable local folder such as
+   Documents\Forma Studio. Do not run inside the ZIP. Open FormaStudio.exe and
+   keep all files together. The portable ZIP does not update itself.
 3. Select a starter object or add a shape from the left. Drag to orbit,
    right-drag to pan, scroll to zoom. The view menu offers six orthographic
    axis views; ORTHO/PERSP switches projection. Use the gizmo or Object
@@ -32,21 +34,30 @@ or subscription is needed after downloading the app.
    edits auto-key. Mesh geometry itself is not animated.
 6. Choose Save project to create a .forma project. Save often: there is NO
    AUTOSAVE OR CLOUD BACKUP. File > Open project reopens a .forma file. Versions
-   0.2, 0.3 and 0.4 use the same version-2 format; 0.1 cannot open those projects.
+   0.2 through 0.5 use the same version-2 format; 0.1 cannot open those projects.
    The first save of a 0.1 project asks for a new path: choose a different
    filename to keep the original compatible with 0.1. Projection and tool
    settings are not saved; reopening starts in perspective. Keep backups.
 7. Export > 3D model saves visible objects at the current frame as GLB. It
    does not export animation, camera, lights, or the studio floor. Export >
    Viewport image saves a realtime PNG without editor grid, gizmos or overlays.
-8. Click ? in the app for shortcuts, and read README.md for the full guide,
+8. In the installed edition, use File > Software updates to check online. You
+   choose whether to download and install; save your scene before restarting.
+   Automatic startup checks are off unless enabled. The updater may download a
+   full installer and uses disk space. Older versions need the new installer
+   once; the portable edition remains manually updated. Editing works offline.
+9. Click ? in the app for shortcuts, and read README.md for the full guide,
    limits, privacy details, build instructions, and third-party notices. The
    bundled Manifold library is Apache-2.0; this combined renderer is distributed
    under GPL-3.0-or-later. See GPL-3.0.txt, MANIFOLD-LICENSE.txt,
-   MANIFOLD-NOTICES.txt, and FORMA-LICENSE.txt.
+   MANIFOLD-NOTICES.txt, UPDATER-NOTICES.txt, and FORMA-LICENSE.txt.
 
-WINDOWS SECURITY: This executable is unsigned; Windows may show a publisher
-or reputation warning. Run downloads only if you trust them. Compare the hashes
-in SHA256SUMS.txt against the matching Actions run. A checksum identifies a
-build but does not prove publisher identity or safety. Do not turn off system
-security globally.
+PRIVACY: Update checks contact GitHub, which receives your IP address and a
+random updater identifier. Projects are not uploaded. Checks can be disabled.
+
+WINDOWS SECURITY: The installer, executable, and updates are unsigned; Windows
+may show a publisher or reputation warning. Run or install updates only if you
+trust the release. The update SHA-512 detects corruption but does not verify
+publisher identity; a compromised release account could provide malicious code.
+For the portable app, compare SHA256SUMS.txt with the matching Actions run.
+Never turn off system security globally.

@@ -44,7 +44,7 @@ async function openPage({ assets = PRODUCTS.map((product) => product.asset), sta
 test('catalog, search, categories and empty state work with public ZIPs', async () => {
   const { page, errors } = await openPage();
   assert.equal(await page.locator('.tool-card').count(), 17);
-  assert.match(await page.locator('#download-status').innerText(), /Direct ZIPs/);
+  assert.match(await page.locator('#download-status').innerText(), /Direct downloads/);
   assert.equal(await page.getByRole('link', { name: 'Download DockBloom ZIP' }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/releases/download/creator-downloads/dockbloom-windows-x64.zip');
   await page.getByRole('button', { name: /Windows apps/ }).click();
   assert.equal(await page.locator('.tool-card').count(), 4);
@@ -145,4 +145,17 @@ test('mobile and tablet layouts do not overflow and dialogs remain usable', asyn
     assert.deepEqual(errors, []);
     await page.close();
   }
+});
+
+test('Forma offers the update-enabled installer when published and keeps the portable ZIP', async () => {
+  const forma = PRODUCTS.find((product) => product.id === 'forma-studio');
+  const { page, errors } = await openPage({ assets: [...PRODUCTS.map((product) => product.asset), forma.installerAsset] });
+  const link = page.getByRole('link', { name: 'Download Forma Studio installer' }).first();
+  assert.equal(await link.getAttribute('href'), `https://github.com/lifeemotorola/presence-guard/releases/download/creator-downloads/${forma.installerAsset}`);
+  await page.getByRole('button', { name: 'View Forma Studio details' }).click();
+  assert.match(await page.locator('dialog').innerText(), /only the installed edition supports in-app updates/i);
+  assert.equal(await page.getByRole('link', { name: /Download the portable ZIP instead/ }).getAttribute('href'), 'https://github.com/lifeemotorola/presence-guard/releases/download/creator-downloads/forma-studio-windows-x64.zip');
+  assert.equal(await page.getByRole('link', { name: /Download the portable ZIP instead/ }).isVisible(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
 });
