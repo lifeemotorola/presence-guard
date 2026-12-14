@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { DOWNLOAD_TAG, GITHUB } from '../catalog.js';
 
 const DIGEST = /^sha256:[a-f0-9]{64}$/i;
+const STABLE_VERSION = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 
 export function isEligibleRun(run, repository) {
   return Number.isSafeInteger(run.id) && run.id > 0 &&
@@ -36,6 +37,24 @@ export function publishedBuildIsNewer(asset, previous, candidateRun) {
   const publishedAt = Date.parse(previous.runCreatedAt);
   const candidateAt = Date.parse(candidateRun.created_at);
   return Number.isFinite(publishedAt) && Number.isFinite(candidateAt) && publishedAt > candidateAt;
+}
+
+export function buildProvenance(product, run, artifact, previous) {
+  const metadata = {
+    asset: product.asset,
+    runId: run.id,
+    runCreatedAt: run.created_at,
+    artifactId: artifact.id,
+    artifactName: artifact.name,
+    commit: run.head_sha,
+    sha256: artifact.digest.slice('sha256:'.length).toLowerCase(),
+  };
+  // A previous installer can outlive its Actions artifact. A new portable ZIP
+  // without an update artifact must not hide the still-published installer.
+  if (product.id === 'forma-studio' && typeof previous?.updateVersion === 'string' && STABLE_VERSION.test(previous.updateVersion)) {
+    metadata.updateVersion = previous.updateVersion;
+  }
+  return metadata;
 }
 
 export async function writeVerifiedArchive(stream, destination, expectedDigest) {
@@ -85,6 +104,13 @@ export function releaseBody(products, assets, metadata) {
     const build = trustedMetadata ? `[Actions run ${item.runId}](${GITHUB}/actions/runs/${item.runId})` : 'See workflow';
     const sha = trustedMetadata ? `\`${item.sha256}\`` : 'See asset digest';
     lines.push(`| ${product.name} | [Download ZIP](${url}) | ${build} | ${sha} |`);
+  }
+  const updateVersion = metadata['forma-studio']?.updateVersion;
+  if (products.some((product) => product.id === 'forma-studio') && typeof updateVersion === 'string' && STABLE_VERSION.test(updateVersion)) {
+    const installer = `FormaStudio-Setup-${updateVersion}.exe`;
+    if (assets.some((item) => item.name === installer && item.state === 'uploaded') && assets.some((item) => item.name === 'forma-studio.yml' && item.state === 'uploaded')) {
+      lines.push('', `Forma Studio: [Download the update-enabled Windows installer ${updateVersion}](${GITHUB}/releases/download/${DOWNLOAD_TAG}/${installer}). The installer and online updates are unsigned; see the guide before installing.`);
+    }
   }
   // Preserve provenance for already-published assets even after Actions expires
   // their original artifacts. The visible table remains useful without this.

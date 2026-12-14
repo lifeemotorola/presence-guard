@@ -52,7 +52,7 @@ jobs:
     name: Windows portable app and desktop tests
     runs-on: windows-latest
     needs: browser
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: forma-studio
@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $folder = 'out/FormaStudio-win32-x64'
-          foreach ($item in @('FormaStudio.exe', 'resources/app.asar', 'LICENSE', 'LICENSES.chromium.html', 'FORMA-LICENSE.txt', 'GPL-3.0.txt', 'INSTALL.txt', 'README.md', 'THREE-LICENSE.txt', 'MANIFOLD-LICENSE.txt', 'MANIFOLD-NOTICES.txt', 'SOURCE/INSTALL.txt', 'SOURCE/app/editor.js', 'SOURCE/app/mesh.js', 'SOURCE/app/viewport.js', 'SOURCE/app/solid.js', 'SOURCE/app/solid-worker.js', 'SOURCE/third-party/manifold-3d/SOURCE-INFO.txt', 'SOURCE/third-party/manifold-3d/src/boolean3.cpp', 'SOURCE/third-party/manifold-3d/bindings/wasm/bindings.cpp', 'SOURCE/desktop/main.cjs', 'SOURCE/package-lock.json', 'SOURCE/app/assets/fonts/DM-SANS-LICENSE.txt', 'SOURCE/app/assets/fonts/PLUS-JAKARTA-SANS-LICENSE.txt')) {
+          foreach ($item in @('FormaStudio.exe', 'resources/app.asar', 'LICENSE', 'LICENSES.chromium.html', 'FORMA-LICENSE.txt', 'GPL-3.0.txt', 'INSTALL.txt', 'README.md', 'THREE-LICENSE.txt', 'MANIFOLD-LICENSE.txt', 'MANIFOLD-NOTICES.txt', 'UPDATER-NOTICES.txt', 'SOURCE/INSTALL.txt', 'SOURCE/app/editor.js', 'SOURCE/app/mesh.js', 'SOURCE/app/viewport.js', 'SOURCE/app/solid.js', 'SOURCE/app/solid-worker.js', 'SOURCE/third-party/manifold-3d/SOURCE-INFO.txt', 'SOURCE/third-party/manifold-3d/src/boolean3.cpp', 'SOURCE/third-party/manifold-3d/bindings/wasm/bindings.cpp', 'SOURCE/desktop/main.cjs', 'SOURCE/desktop/updater.cjs', 'SOURCE/package-lock.json', 'SOURCE/app/assets/fonts/DM-SANS-LICENSE.txt', 'SOURCE/app/assets/fonts/PLUS-JAKARTA-SANS-LICENSE.txt')) {
             if (-not (Test-Path (Join-Path $folder $item))) { throw "Missing package file: $item" }
           }
           $info = (Get-Item "$folder/FormaStudio.exe").VersionInfo
@@ -86,6 +86,56 @@ jobs:
           FORMA_FEATURE_SCREENSHOT: ${{ runner.temp }}\forma-studio-array-animation.png
           FORMA_MESH_SCREENSHOT: ${{ runner.temp }}\forma-studio-mesh-edit.png
         run: npm run test:desktop
+      - name: Build the update-enabled Windows installer
+        run: npm run package:installer
+      - name: Install and exercise the installed update UI
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = (Resolve-Path "out/updates/FormaStudio-Setup-$version.exe").Path
+          $target = Join-Path $env:RUNNER_TEMP 'FormaStudio-installed-test'
+          $process = Start-Process -FilePath $installer -ArgumentList @('/S', "/D=$target") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)" }
+          foreach ($item in @('FormaStudio.exe', 'resources/app.asar', 'resources/forma-installed-updates', 'resources/app-update.yml', 'UPDATER-NOTICES.txt', 'SOURCE/desktop/updater.cjs')) {
+            if (-not (Test-Path (Join-Path $target $item))) { throw "Missing installed file: $item" }
+          }
+          # A project saved in the installed folder is not part of the app.
+          # Reinstall using the same --updated flag as the updater and ensure
+          # it survives even inside a directory also owned by the app.
+          $personal = Join-Path $target 'resources/personal/important.forma'
+          New-Item -ItemType Directory -Force -Path (Split-Path $personal) | Out-Null
+          Set-Content -Path $personal -Value 'personal project sentinel' -Encoding ascii -NoNewline
+          $process = Start-Process -FilePath $installer -ArgumentList @('/S', '--updated', "/D=$target") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Update reinstall failed with exit code $($process.ExitCode)" }
+          if ((Get-Content $personal -Raw) -ne 'personal project sentinel') { throw 'Update damaged a personal project' }
+          $env:FORMA_EXE = Join-Path $target 'FormaStudio.exe'
+          node tests/desktop-updates-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Installed update UI smoke test failed' }
+          # Exercise the real downloader, checksum rejection, installer launch
+          # and restart against local HTTPS responses using this build's EXE.
+          $env:FORMA_UPDATE_FEED = (Resolve-Path 'out/updates/forma-studio.yml').Path
+          $env:FORMA_UPDATE_SETUP = $installer
+          $env:FORMA_UPDATE_PROJECT = Join-Path $target 'resources/personal/saved-before-update.forma'
+          node tests/desktop-update-integration.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Installed updater integration test failed' }
+          if ((Get-Content $personal -Raw) -ne 'personal project sentinel') { throw 'Online update damaged a personal project' }
+          if (-not (Test-Path $env:FORMA_UPDATE_PROJECT)) { throw 'The project saved before restart is missing' }
+          $uninstaller = Join-Path $target 'Uninstall FormaStudio.exe'
+          $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($process.ExitCode)" }
+          if (Test-Path (Join-Path $target 'FormaStudio.exe')) { throw 'Uninstall left the managed executable behind' }
+          if ((Get-Content $personal -Raw) -ne 'personal project sentinel' -or -not (Test-Path $env:FORMA_UPDATE_PROJECT)) { throw 'Uninstall damaged a personal project' }
+      - name: Upload installer and update channel
+        uses: actions/upload-artifact@v4
+        with:
+          name: forma-studio-online-update
+          path: |
+            forma-studio/out/updates/FormaStudio-Setup-*.exe
+            forma-studio/out/updates/FormaStudio-Setup-*.exe.blockmap
+            forma-studio/out/updates/forma-studio.yml
+            forma-studio/out/updates/update-manifest.json
+          if-no-files-found: error
+          compression-level: 0
       - name: Calculate executable and app checksums
         id: hashes
         shell: pwsh

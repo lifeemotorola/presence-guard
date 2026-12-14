@@ -50,3 +50,6 @@ dialog{width:min(450px,calc(100% - 32px));padding:0;border:1px solid #514a60;bor
 .face-tool{margin-top:16px}
 .check-line{display:flex;align-items:flex-start;gap:7px;margin-top:13px;color:#c8c1d0;font-size:10px;line-height:1.45}
 .check-line input{margin:1px 0 0;accent-color:#b39af2}
+
+/* Online updates are separate from the offline editor. */
+.updates-content{max-height:calc(100vh - 40px);overflow-y:auto}.updates-content .updates-status{margin:14px 0 4px;color:#eee9f3;font-weight:700}.updates-content .updates-note{margin-top:12px;font-size:11px;color:#bdb5c5}.updates-preference{font-size:12px;color:#ded8e5}.updates-content progress{width:100%;height:8px;margin-top:9px;accent-color:#b39af2}.updates-actions{flex-wrap:wrap}.menu-popover #update-badge{color:#b8e4d1;font-weight:800}

@@ -2,13 +2,14 @@
 // Copy verified, successful main-branch Actions artifact ZIPs to a rolling
 // public release. Artifact downloads and uploads happen only on GitHub's
 // runner; no binaries are committed to the repository.
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { execFileSync } from 'node:child_process';
 import { PRODUCTS, REPOSITORY, DOWNLOAD_TAG } from '../catalog.js';
-import { isEligibleRun, matchesArtifact, sameDigest, publishedBuildIsNewer, writeVerifiedArchive, readPreviousMetadata, releaseBody } from './publish-lib.mjs';
+import { isEligibleRun, matchesArtifact, sameDigest, publishedBuildIsNewer, buildProvenance, writeVerifiedArchive, readPreviousMetadata, releaseBody } from './publish-lib.mjs';
+import { publishFormaUpdate } from './publish-forma-update.mjs';
 
 const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
 const dryRun = process.argv.includes('--dry-run');
@@ -66,7 +67,7 @@ async function findCandidate(product) {
     try { dataForRun = await api(`/actions/runs/${run.id}/artifacts?per_page=100`); }
     catch (error) { if (error.status === 404) continue; throw error; }
     const artifact = dataForRun.artifacts?.find((item) => matchesArtifact(product, item));
-    if (artifact) return { run, artifact };
+    if (artifact) return { run, artifact, artifacts: dataForRun.artifacts };
   }
   return null;
 }
@@ -107,7 +108,7 @@ async function main() {
           }
           throw new Error('No unexpired artifact found in a successful main-branch run. Re-run the product workflow.');
         }
-        const { run, artifact } = candidate;
+        const { run, artifact, artifacts } = candidate;
         if (publishedBuildIsNewer(currentAsset, metadata[product.id], run)) {
           console.log(`${product.name}: the published ZIP came from a newer run; keeping it`);
           continue;
@@ -128,15 +129,33 @@ async function main() {
         } else {
           console.log(`${product.name}: public ZIP already matches artifact ${artifact.id}`);
         }
-        metadata[product.id] = {
-          asset: product.asset,
-          runId: run.id,
-          runCreatedAt: run.created_at,
-          artifactId: artifact.id,
-          artifactName: artifact.name,
-          commit: run.head_sha,
-          sha256: artifact.digest.slice('sha256:'.length).toLowerCase(),
-        };
+        metadata[product.id] = buildProvenance(product, run, artifact, metadata[product.id]);
+        if (product.id === 'forma-studio') {
+          // The installer and feed must come from the SAME successful main run
+          // as this portable build. Older workflows have no update artifact.
+          if (!product.installerArtifact) throw new Error('Forma installer artifact name is missing from the catalog');
+          const updateArtifact = artifacts.find((item) => matchesArtifact({ artifact: product.installerArtifact }, item));
+          if (!updateArtifact) console.log('Forma Studio: this run has no installable updater artifact; keeping the existing feed');
+          else {
+            const archive = join(scratch, 'forma-update-artifact.zip');
+            const directory = join(scratch, 'forma-update');
+            await mkdir(directory);
+            await downloadAndVerify(updateArtifact, archive);
+            const published = await publishFormaUpdate({
+              archive, directory, release,
+              fetchLatest: () => fetch(`https://github.com/${REPOSITORY}/releases/download/${DOWNLOAD_TAG}/forma-studio.yml`, { signal: AbortSignal.timeout(30000) }),
+              upload: async (file, sha256, clobber) => {
+                const args = ['release', 'upload', DOWNLOAD_TAG, file, '--repo', REPOSITORY];
+                if (clobber) args.push('--clobber');
+                execFileSync('gh', args, { stdio: 'inherit' });
+                return refreshUploadedAsset(basename(file), `sha256:${sha256}`);
+              },
+            });
+            release = published.release;
+            metadata[product.id].updateVersion = published.version;
+            console.log(`Forma Studio: update feed ${published.version} ${published.changed ? 'published' : 'already current'}`);
+          }
+        }
       } catch (error) {
         failures.push(`${product.name}: ${error.message}`);
         console.error(`::error::${product.name}: ${error.message}`);

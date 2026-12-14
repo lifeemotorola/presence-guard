@@ -20,6 +20,8 @@ const state = {
 state.saved = JSON.stringify(state.project);
 let statusTimer;
 let saveInProgress = false;
+let allowUpdateClose = false;
+let updateView = { supported: false, currentVersion: '0.5.0', phase: 'unsupported', autoCheck: false };
 
 function say(message) {
   $('#status-text').textContent = message;
@@ -586,6 +588,51 @@ function confirmUnsaved() {
     dialog.querySelector('[data-confirm=cancel]').focus();
   });
 }
+function renderUpdates(value) {
+  if (!value || typeof value !== 'object') return;
+  const previous = updateView.phase;
+  updateView = value;
+  if (value.phase === 'error') allowUpdateClose = false;
+  $('#updates-version').textContent = `Installed version: ${value.currentVersion}`;
+  const size = value.size ? ` (${Math.ceil(value.size / 1024 / 1024)} MiB)` : '';
+  const messages = {
+    unsupported: 'Online updates are available in the installable Windows edition. This portable or browser edition stays offline; install the new edition once to receive updates here.',
+    idle: 'Check for a newer version whenever you are ready.',
+    checking: 'Checking GitHub for updates…',
+    current: 'No newer compatible version is available.',
+    available: `Version ${value.version} is available${size}. Choose whether to download it.`,
+    downloading: `Downloading version ${value.version}… ${value.percent ?? 0}%`,
+    downloaded: `Version ${value.version} is ready. Save your work, then restart to install it.`,
+    installing: 'Starting the installer and closing Forma Studio…',
+    error: 'Could not check, download or start the update. Check your connection and try again. Your project has not been changed.',
+  };
+  $('#updates-status').textContent = messages[value.phase] || messages.error;
+  $('#updates-auto').checked = Boolean(value.autoCheck);
+  $('#updates-auto').disabled = !value.supported || value.phase === 'installing';
+  $('#updates-check').disabled = !value.supported || ['checking', 'downloading', 'downloaded', 'installing'].includes(value.phase);
+  $('#updates-download').hidden = value.phase !== 'available';
+  $('#updates-install').hidden = value.phase !== 'downloaded';
+  $('#updates-close').disabled = value.phase === 'installing';
+  $('#updates-progress').hidden = value.phase !== 'downloading';
+  $('#updates-progress').value = value.percent || 0;
+  $('#update-badge').hidden = !['available', 'downloading', 'downloaded'].includes(value.phase);
+  if (value.phase === 'available' && previous !== 'available' && !$('#updates-dialog').open) say(`Forma Studio ${value.version} is available. Open File → Software updates.`);
+}
+async function installUpdate() {
+  if (!window.forma?.updates || updateView.phase !== 'downloaded') return;
+  if (saveInProgress || state.solidBusy) { say('Finish the current save or solid calculation before installing an update.'); return; }
+  if (!await confirmUnsaved()) return;
+  // The update dialog is modal and the solid worker is idle, so no scene edit
+  // can race the save/discard decision. Suppress only the close caused by this
+  // explicit restart; a normal close still uses the desktop unsaved warning.
+  allowUpdateClose = true;
+  try {
+    const result = await window.forma.updates.install();
+    renderUpdates(result);
+    if (result.phase !== 'installing') allowUpdateClose = false;
+  } catch { allowUpdateClose = false; say('Could not start the update. Your scene is still open.'); }
+}
+
 async function newProject() {
   if (saveInProgress) { say('Wait for the current save to finish before creating a scene.'); return; }
   if (!await confirmUnsaved()) return;
@@ -806,6 +853,22 @@ for (const button of $$('.menu-popover button')) button.addEventListener('click'
 document.addEventListener('click', (event) => { for (const menu of $$('details.menu[open]')) if (!menu.contains(event.target)) menu.open = false; });
 $('#file-input').addEventListener('change', async (event) => { const file = event.target.files?.[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) { say('Project file is too large.'); return; } await loadText(await file.text()); });
 $('#help').addEventListener('click', () => $('#help-dialog').showModal()); $('#close-help').addEventListener('click', () => $('#help-dialog').close());
+$('#open-updates').addEventListener('click', () => { renderUpdates(updateView); $('#updates-dialog').showModal(); $('#updates-close').focus(); });
+$('#updates-close').addEventListener('click', () => $('#updates-dialog').close());
+$('#updates-dialog').addEventListener('cancel', (event) => { if (updateView.phase === 'installing') event.preventDefault(); });
+$('#updates-dialog').addEventListener('close', () => $('#file-menu summary').focus());
+$('#updates-check').addEventListener('click', async () => { try { renderUpdates(await window.forma.updates.check()); } catch { renderUpdates({ ...updateView, phase: 'error' }); } });
+$('#updates-download').addEventListener('click', async () => { try { renderUpdates(await window.forma.updates.download()); } catch { renderUpdates({ ...updateView, phase: 'error' }); } });
+$('#updates-install').addEventListener('click', installUpdate);
+$('#updates-auto').addEventListener('change', async (event) => {
+  event.target.disabled = true;
+  try { renderUpdates(await window.forma.updates.setAutoCheck(event.target.checked)); }
+  catch { renderUpdates(updateView); $('#updates-status').textContent = 'Could not save the update preference. Please try again.'; }
+});
+if (window.forma?.updates) {
+  window.forma.updates.onChange(renderUpdates);
+  window.forma.updates.state().then(renderUpdates).catch(() => renderUpdates(updateView));
+} else renderUpdates(updateView);
 document.addEventListener('keydown', (event) => {
   if (document.querySelector('dialog[open]')) return;
   const key = event.key.toLowerCase(), mod = event.ctrlKey || event.metaKey;
@@ -849,4 +912,4 @@ document.addEventListener('keydown', (event) => {
   else if (!mod && key === 'f') state.viewport?.frameSelected();
   else if (!mod && key === ' ') { event.preventDefault(); togglePlayback(); }
 });
-window.addEventListener('beforeunload', (event) => { if (isDirty()) { event.preventDefault(); event.returnValue = ''; } });
+window.addEventListener('beforeunload', (event) => { if (isDirty() && !allowUpdateClose) { event.preventDefault(); event.returnValue = ''; } });

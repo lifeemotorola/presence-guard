@@ -1,7 +1,7 @@
 {
   "name": "forma-studio",
   "productName": "Forma Studio",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A friendly, offline 3D scene and motion studio for Windows.",
   "main": "desktop/main.cjs",
   "author": "Emmanuel Suah",
@@ -14,15 +14,23 @@
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node --test tests/browser/*.test.mjs",
     "test:desktop": "node tests/desktop-smoke.cjs",
-    "package:win": "npm run build && node scripts/package-windows.cjs"
+    "package:win": "npm run build && node scripts/package-windows.cjs",
+    "package:installer": "node scripts/package-installer.cjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.11.0",
     "@electron/packager": "20.3.0",
     "electron": "45.2.1",
+    "electron-builder": "26.18.0",
     "esbuild": "0.25.12",
     "manifold-3d": "4.0.0",
     "playwright-core": "1.64.0",
     "three": "0.180.0"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1"
   }
 }
