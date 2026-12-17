@@ -26,14 +26,14 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise((resolveClose) => server?.close(resolveClose)); });
 
-async function openPage({ assets = PRODUCTS.map((product) => product.asset), status = 200, width = 1440, height = 900, date = '2026-11-20T22:00:00Z' } = {}) {
+async function openPage({ assets = PRODUCTS.map((product) => product.asset), body = '', status = 200, width = 1440, height = 900, date = '2026-11-20T22:00:00Z' } = {}) {
   const context = await browser.newContext({ viewport: { width, height } });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('https://api.github.com/**', (route) => route.fulfill({
     status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
-    body: JSON.stringify({ draft: false, assets: assets.map((name) => ({ name, state: 'uploaded' })) }),
+    body: JSON.stringify({ draft: false, body, assets: assets.map((name) => ({ name, state: 'uploaded' })) }),
   }));
   await page.clock.setFixedTime(new Date(date));
   await page.goto(base, { waitUntil: 'domcontentloaded' });
@@ -158,4 +158,37 @@ test('Forma offers the update-enabled installer when published and keeps the por
   assert.equal(await page.getByRole('link', { name: /Download the portable ZIP instead/ }).isVisible(), true);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('KeyBloom offers the installer only after publication and labels older downloads clearly', async () => {
+  const keybloom = PRODUCTS.find((product) => product.id === 'keybloom');
+  const metadata = Buffer.from(JSON.stringify({ keybloom: { updateVersion: keybloom.version } })).toString('base64');
+  const { page, errors } = await openPage({ assets: [keybloom.asset, keybloom.installerAsset, keybloom.installerChannel], body: `<!-- creator-toolkit-metadata:${metadata} -->` });
+  try {
+    assert.equal(await page.getByRole('link', { name: 'Download KeyBloom installer' }).first().getAttribute('href'), `https://github.com/lifeemotorola/presence-guard/releases/download/creator-downloads/${keybloom.installerAsset}`);
+    await page.getByRole('button', { name: 'View KeyBloom details' }).click();
+    assert.match(await page.locator('dialog').innerText(), /LATEST SOURCE VERSION 1\.4\.0/);
+    assert.match(await page.locator('dialog').innerText(), /may still be version 1\.3/i);
+    assert.match(await page.locator('dialog').innerText(), /30-day trial.*startup/i);
+    assert.equal(await page.getByRole('link', { name: /Download the portable ZIP instead/ }).isVisible(), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('KeyBloom does not advertise an incomplete or older update feed', async () => {
+  const product = PRODUCTS.find((item) => item.id === 'keybloom');
+  const metadata = (version) => `<!-- creator-toolkit-metadata:${Buffer.from(JSON.stringify({ keybloom: { updateVersion: version } })).toString('base64')} -->`;
+  for (const options of [
+    { assets: [product.asset, product.installerAsset] },
+    { assets: [product.asset, product.installerAsset, product.installerChannel] },
+    { assets: [product.asset, product.installerAsset, product.installerChannel], body: metadata('1.3.0') },
+    { assets: [product.asset, product.installerAsset, product.installerChannel], body: '<!-- creator-toolkit-metadata:!! -->' },
+  ]) {
+    const { page, errors } = await openPage(options);
+    try {
+      assert.equal(await page.getByRole('link', { name: 'Download KeyBloom installer' }).count(), 0);
+      assert.equal(await page.getByRole('link', { name: 'Download KeyBloom ZIP' }).count(), 1);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  }
 });

@@ -1,0 +1,35 @@
+/* The preview notice is loaded only by the local browser preview server. */
+.keybloom-preview-banner {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10000;
+  box-sizing: border-box;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 14px 34px 14px 16px;
+  color: #294039;
+  background: #fffdf1;
+  border: 1px solid #dfd4a9;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px #112a1c20;
+  font: 12px/1.5 system-ui, sans-serif;
+}
+.keybloom-preview-banner strong { font-size: 13px; }
+.keybloom-preview-banner p { margin: 4px 0; }
+.keybloom-preview-banner summary { cursor: pointer; font-weight: 600; }
+.keybloom-preview-banner code { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.keybloom-preview-banner > button {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  color: #294039;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.keybloom-preview-banner > button:focus-visible { outline: 2px solid #294039; }

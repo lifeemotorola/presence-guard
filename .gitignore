@@ -89,6 +89,10 @@
 /keybloom/out/
 /keybloom/artifacts/
 /keybloom/test-results/
+/keybloom/license-service/node_modules/
+/keybloom/license-service/.wrangler/
+/keybloom/license-service/.dev.vars*
+/keybloom/license-service/wrangler.toml
 
 # Forma Studio dependencies, generated bundle, and packaged output
 /forma-studio/node_modules/

@@ -23,23 +23,9 @@ concurrency:
 
 jobs:
   logic:
-    name: Course and scoring tests
+    name: Course, licensing, update and browser tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Run tests
-        working-directory: keybloom
-        run: npm test
-
-  windows:
-    name: Windows app and end-to-end test
-    runs-on: windows-latest
-    needs: logic
-    timeout-minutes: 30
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: keybloom
@@ -50,19 +36,82 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: keybloom/package-lock.json
+      - name: Install pinned dependencies without desktop binaries
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+      - name: Run unit tests
+        run: npm test
+      - name: Exercise license and update UX and all existing practice scenarios
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:browser
+
+  service:
+    name: Cloudflare Worker and D1 tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: keybloom/license-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: keybloom/license-service/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Exercise the local Cloudflare runtime and D1 migrations
+        run: npm run test:runtime
+
+  windows:
+    name: Windows app, license and updater integration
+    runs-on: windows-latest
+    needs: [logic, service]
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: keybloom
+    # Only trusted main builds may embed the public production endpoint.
+    # Without it, test artifacts are explicitly named non-release artifacts.
+    env:
+      KEYBLOOM_LICENSE_ORIGIN: ${{ github.ref == 'refs/heads/main' && vars.KEYBLOOM_LICENSE_ORIGIN || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: keybloom/package-lock.json
       - name: Install pinned build tools
         run: npm ci --no-audit --no-fund
+      - name: Check release service configuration
+        id: license
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:KEYBLOOM_LICENSE_ORIGIN)) {
+            'publishable=false' >> $env:GITHUB_OUTPUT
+            'artifact=keybloom-testing-only-windows-x64' >> $env:GITHUB_OUTPUT
+            Write-Warning 'No deployed license service configured. This build is for testing only and will not be published.'
+          } else {
+            node scripts/check-license-service.cjs
+            if ($LASTEXITCODE -ne 0) { throw 'The configured KeyBloom service did not pass its health check; refusing to publish.' }
+            'publishable=true' >> $env:GITHUB_OUTPUT
+            'artifact=keybloom-windows-x64' >> $env:GITHUB_OUTPUT
+          }
       - name: Build the portable Windows app
-        run: npm run package:win
-      - name: Include instructions and licensing
+        env:
+          KEYBLOOM_REQUIRE_LICENSE_SERVICE: ${{ steps.license.outputs.publishable == 'true' && '1' || '0' }}
+        run: node scripts/ci-exec.cjs scripts/package-windows.cjs
+      - name: Check packaged files and publisher metadata
         shell: pwsh
         run: |
           $folder = 'out/KeyBloom-win32-x64'
-          Copy-Item INSTALL.txt "$folder/INSTALL.txt"
-          Copy-Item README.md "$folder/README.txt"
-          Copy-Item STORY-CREDITS.txt "$folder/STORY-CREDITS.txt"
-          Copy-Item ../LICENSE "$folder/KEYBLOOM-LICENSE.txt"
-          foreach ($item in @('KeyBloom.exe', 'resources/app.asar', 'LICENSE', 'LICENSES.chromium.html', 'INSTALL.txt', 'STORY-CREDITS.txt', 'KEYBLOOM-LICENSE.txt')) {
+          foreach ($item in @('KeyBloom.exe', 'resources/app.asar', 'LICENSE', 'LICENSES.chromium.html', 'INSTALL.txt', 'STORY-CREDITS.txt', 'KEYBLOOM-LICENSE.txt', 'UPDATER-NOTICES.txt', 'SOURCE/BUILD.txt', 'SOURCE/desktop/license.cjs', 'SOURCE/desktop/updater.cjs', 'SOURCE/package-lock.json')) {
             if (-not (Test-Path (Join-Path $folder $item))) { throw "Missing package file: $item" }
           }
           $info = (Get-Item "$folder/KeyBloom.exe").VersionInfo
@@ -78,7 +127,51 @@ jobs:
           KEYBLOOM_COURSE_SCREENSHOT: ${{ runner.temp }}\keybloom-course.png
           KEYBLOOM_STORY_SCREENSHOT: ${{ runner.temp }}\keybloom-story.png
           KEYBLOOM_FILE_SCREENSHOT: ${{ runner.temp }}\keybloom-file.png
-        run: npm run test:desktop
+        run: node scripts/ci-exec.cjs tests/desktop-smoke.cjs
+      - name: Exercise real license client with a local Worker and D1 fixture
+        run: node scripts/ci-exec.cjs tests/desktop-license-integration.cjs
+      - name: Build the update-enabled installer and feed
+        run: node scripts/ci-exec.cjs scripts/package-installer.cjs
+      - name: Test install, real updater, restart, and safe uninstall
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = (Resolve-Path "out/updates/KeyBloom-Setup-$version.exe").Path
+          $target = Join-Path $env:RUNNER_TEMP 'KeyBloom-installed-test'
+          $process = Start-Process -FilePath $installer -ArgumentList @('/S', "/D=$target") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)" }
+          foreach ($item in @('KeyBloom.exe', 'resources/app.asar', 'resources/keybloom-installed-updates', 'resources/app-update.yml', 'UPDATER-NOTICES.txt', 'SOURCE/desktop/license.cjs')) {
+            if (-not (Test-Path (Join-Path $target $item))) { throw "Missing installed file: $item" }
+          }
+          $personal = Join-Path $target 'resources/personal/important.txt'
+          New-Item -ItemType Directory -Force -Path (Split-Path $personal) | Out-Null
+          Set-Content -Path $personal -Value 'personal file sentinel' -Encoding ascii -NoNewline
+          $process = Start-Process -FilePath $installer -ArgumentList @('/S', '--updated', "/D=$target") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Update reinstall failed with exit code $($process.ExitCode)" }
+          if ((Get-Content $personal -Raw) -ne 'personal file sentinel') { throw 'Update damaged a personal file' }
+          $env:KEYBLOOM_EXE = Join-Path $target 'KeyBloom.exe'
+          $env:KEYBLOOM_UPDATE_FEED = (Resolve-Path 'out/updates/keybloom.yml').Path
+          $env:KEYBLOOM_UPDATE_SETUP = $installer
+          node scripts/ci-exec.cjs tests/desktop-update-integration.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Installed updater integration failed' }
+          if ((Get-Content $personal -Raw) -ne 'personal file sentinel') { throw 'Online update damaged a personal file' }
+          $uninstaller = Join-Path $target 'Uninstall KeyBloom.exe'
+          $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($process.ExitCode)" }
+          if (Test-Path (Join-Path $target 'KeyBloom.exe')) { throw 'Uninstall left the managed executable behind' }
+          if ((Get-Content $personal -Raw) -ne 'personal file sentinel') { throw 'Uninstall damaged a personal file' }
+      - name: Upload release-ready installer and update channel
+        if: steps.license.outputs.publishable == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: keybloom-online-update
+          path: |
+            keybloom/out/updates/KeyBloom-Setup-*.exe
+            keybloom/out/updates/KeyBloom-Setup-*.exe.blockmap
+            keybloom/out/updates/keybloom.yml
+            keybloom/out/updates/update-manifest.json
+          if-no-files-found: error
+          compression-level: 0
       - name: Publish executable and app checksums
         id: hashes
         shell: pwsh
@@ -93,16 +186,16 @@ jobs:
           Add-Content $env:GITHUB_STEP_SUMMARY '### KeyBloom Windows x64 checksums'
           Add-Content $env:GITHUB_STEP_SUMMARY "- KeyBloom.exe: ``$exeHash``"
           Add-Content $env:GITHUB_STEP_SUMMARY "- resources/app.asar: ``$appHash``"
-          Add-Content $env:GITHUB_STEP_SUMMARY "- Authenticode status: $signature. The app is unsigned."
-          Add-Content $env:GITHUB_STEP_SUMMARY 'Hashes identify these files from this run; they do not prove safety or code signing.'
+          Add-Content $env:GITHUB_STEP_SUMMARY "- Authenticode status: $signature. The app and installer are unsigned."
+          Add-Content $env:GITHUB_STEP_SUMMARY 'Hashes identify these files from this run; they do not prove safety or publisher identity.'
       - name: Upload Windows app
         uses: actions/upload-artifact@v4
         with:
-          name: keybloom-windows-x64
+          name: ${{ steps.license.outputs.artifact }}
           path: keybloom/out/KeyBloom-win32-x64/
           if-no-files-found: error
           compression-level: 6
-      - name: Upload UI screenshot
+      - name: Upload UI screenshots
         uses: actions/upload-artifact@v4
         with:
           name: keybloom-windows-ui
@@ -116,7 +209,7 @@ jobs:
       - name: Download the uploaded app for integrity verification
         uses: actions/download-artifact@v4
         with:
-          name: keybloom-windows-x64
+          name: ${{ steps.license.outputs.artifact }}
           path: ${{ runner.temp }}\keybloom-integrity
       - name: Verify the downloaded files
         shell: pwsh

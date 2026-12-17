@@ -7,6 +7,24 @@ const path = require('node:path');
 const { _electron: electron } = require('playwright');
 const { runScenarios, runAdvancedScenarios, runLayoutScenarios, runCourseScenarios, runNarrowPreviewScenarios, runStoryImportScenarios } = require('./browser-scenarios.cjs');
 
+async function useTestTrial(desktop) {
+  // The packaged host, preload and renderer remain real. Only the license
+  // transport and deterministic machine ID are replaced through the main
+  // debugger, so CI never needs a production license service or key.
+  await desktop.evaluate(async () => {
+    const license = globalThis.__keybloomTestLicense;
+    if (!license) throw new Error('Test license controller is unavailable.');
+    license.origin = 'https://keybloom-ci.example.workers.dev';
+    license.getDeviceId = async () => 'a'.repeat(64);
+    license.transport = async (_origin, action) => {
+      if (action !== 'status') throw new Error('Unexpected test operation.');
+      const now = Date.now();
+      return { status: 'trial', server_time: new Date(now).toISOString(), trial_expires_at: new Date(now + 29 * 86400000).toISOString() };
+    };
+    await license.init();
+  });
+}
+
 (async () => {
   const exe = path.resolve(process.env.KEYBLOOM_EXE || path.join(__dirname, '..', 'out', 'KeyBloom-win32-x64', 'KeyBloom.exe'));
   if (!fs.existsSync(exe)) throw new Error(`Packaged application is missing: ${exe}`);
@@ -18,6 +36,7 @@ const { runScenarios, runAdvancedScenarios, runLayoutScenarios, runCourseScenari
     desktop = await electron.launch({ executablePath: exe, env, timeout: 60000 });
     const page = await desktop.firstWindow({ timeout: 60000 });
     await page.waitForLoadState('domcontentloaded');
+    await useTestTrial(desktop);
     assert.deepEqual(await page.evaluate(() => ({ require: typeof window.require, process: typeof window.process })),
       { require: 'undefined', process: 'undefined' }, 'renderer must not expose Node');
     assert.equal(await page.evaluate(async () => {
@@ -43,6 +62,7 @@ const { runScenarios, runAdvancedScenarios, runLayoutScenarios, runCourseScenari
     fs.cpSync(path.dirname(exe), movedDir, { recursive: true });
     desktop = await electron.launch({ executablePath: path.join(movedDir, path.basename(exe)), env, timeout: 60000 });
     const reopened = await desktop.firstWindow({ timeout: 60000 });
+    await useTestTrial(desktop);
     await reopened.getByRole('heading', { name: 'Good to see you.' }).waitFor();
     const data = await reopened.evaluate(() => JSON.parse(localStorage.getItem('keybloom.progress.v1')));
     assert.equal(data.records.length, 10, 'saved progress must survive quitting and restarting the packaged app');

@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { PRODUCTS, REPOSITORY, DOWNLOAD_TAG } from '../catalog.js';
 import { isEligibleRun, matchesArtifact, sameDigest, publishedBuildIsNewer, buildProvenance, writeVerifiedArchive, readPreviousMetadata, releaseBody } from './publish-lib.mjs';
 import { publishFormaUpdate } from './publish-forma-update.mjs';
+import { publishKeyBloomUpdate } from './publish-keybloom-update.mjs';
 
 const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
 const dryRun = process.argv.includes('--dry-run');
@@ -130,20 +131,25 @@ async function main() {
           console.log(`${product.name}: public ZIP already matches artifact ${artifact.id}`);
         }
         metadata[product.id] = buildProvenance(product, run, artifact, metadata[product.id]);
-        if (product.id === 'forma-studio') {
+        const updatePublishers = {
+          'forma-studio': { publish: publishFormaUpdate, channel: 'forma-studio.yml' },
+          keybloom: { publish: publishKeyBloomUpdate, channel: 'keybloom.yml' },
+        };
+        if (updatePublishers[product.id]) {
           // The installer and feed must come from the SAME successful main run
           // as this portable build. Older workflows have no update artifact.
-          if (!product.installerArtifact) throw new Error('Forma installer artifact name is missing from the catalog');
+          if (!product.installerArtifact) throw new Error(`${product.name} installer artifact name is missing from the catalog`);
           const updateArtifact = artifacts.find((item) => matchesArtifact({ artifact: product.installerArtifact }, item));
-          if (!updateArtifact) console.log('Forma Studio: this run has no installable updater artifact; keeping the existing feed');
+          if (!updateArtifact) console.log(`${product.name}: this run has no installable updater artifact; keeping the existing feed`);
           else {
-            const archive = join(scratch, 'forma-update-artifact.zip');
-            const directory = join(scratch, 'forma-update');
+            const archive = join(scratch, `${product.id}-update-artifact.zip`);
+            const directory = join(scratch, `${product.id}-update`);
             await mkdir(directory);
             await downloadAndVerify(updateArtifact, archive);
-            const published = await publishFormaUpdate({
+            const { publish, channel } = updatePublishers[product.id];
+            const published = await publish({
               archive, directory, release,
-              fetchLatest: () => fetch(`https://github.com/${REPOSITORY}/releases/download/${DOWNLOAD_TAG}/forma-studio.yml`, { signal: AbortSignal.timeout(30000) }),
+              fetchLatest: () => fetch(`https://github.com/${REPOSITORY}/releases/download/${DOWNLOAD_TAG}/${channel}`, { signal: AbortSignal.timeout(30000) }),
               upload: async (file, sha256, clobber) => {
                 const args = ['release', 'upload', DOWNLOAD_TAG, file, '--repo', REPOSITORY];
                 if (clobber) args.push('--clobber');
@@ -153,7 +159,7 @@ async function main() {
             });
             release = published.release;
             metadata[product.id].updateVersion = published.version;
-            console.log(`Forma Studio: update feed ${published.version} ${published.changed ? 'published' : 'already current'}`);
+            console.log(`${product.name}: update feed ${published.version} ${published.changed ? 'published' : 'already current'}`);
           }
         }
       } catch (error) {
