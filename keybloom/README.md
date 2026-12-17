@@ -163,6 +163,9 @@ backup.
 
 ```bash
 cd keybloom
+# Browser preview at http://localhost:8787 (no dependencies required)
+npm run preview
+# For tests, in another terminal:
 npm ci
 npm test
 # With a local Chromium: CHROMIUM_PATH=/path/to/chromium npm run test:browser
@@ -171,6 +174,11 @@ npm ci
 npm test
 npm run test:runtime
 ```
+
+The browser preview is separate from the Windows app: it simulates licensing
+and updates locally, does not activate real keys or download installers, and
+stores practice progress in the browser. Its preview-only bridge is not loaded
+by the packaged app.
 
 Tests cover the course, stories, scoring and privacy, server-side trials and
 atomic device binding, license-client failure handling and encrypted key
