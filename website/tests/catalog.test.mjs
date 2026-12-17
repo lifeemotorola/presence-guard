@@ -166,3 +166,8 @@ test('KeyBloom installer provenance and deployment status are reported honestly'
   assert.match(releaseBody([product], assets, { keybloom: metadata }), /KeyBloom: \[Download the update-enabled Windows installer 1\.4\.0\]/);
   assert.doesNotMatch(releaseBody([product], assets.slice(0, 2), { keybloom: metadata }), /update-enabled Windows installer/);
 });
+
+test('manual website workflow tests cannot deploy a feature branch', async () => {
+  const workflow = await readFile(new URL('../../.github/workflows/creator-website.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /deploy:\s*\n\s*name: Publish to GitHub Pages\s*\n(?:\s*#.*\n)*\s*if: github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request'/);
+});

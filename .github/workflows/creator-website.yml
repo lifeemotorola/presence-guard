@@ -43,7 +43,8 @@ jobs:
 
   deploy:
     name: Publish to GitHub Pages
-    if: github.event_name != 'pull_request'
+    # A manual test of a feature branch must not publish unmerged website code.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 10
