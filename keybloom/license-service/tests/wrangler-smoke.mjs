@@ -6,18 +6,28 @@ import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
+import { createCloudflareConfig } from '../scripts/cloudflare-deploy.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temporary = await mkdtemp(join(tmpdir(), 'keybloom-worker-test-'));
-const config = join(temporary, 'wrangler.toml'), persist = join(temporary, 'state');
+const config = join(temporary, 'wrangler.json'), persist = join(temporary, 'state');
 const cli = join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 const token = 'temporary-worker-test-token-12345678901234567890';
 const env = { ...process.env, WRANGLER_SEND_METRICS: 'false' };
 let child;
 try {
-  await writeFile(config, `name = "keybloom-license-test"\nmain = ${JSON.stringify(join(root, 'src', 'index.mjs'))}\ncompatibility_date = "2026-01-01"\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "keybloom-test"\ndatabase_id = "2f91ab9c-b7af-4904-9f18-a86e7eb30be7"\nmigrations_dir = ${JSON.stringify(join(root, 'migrations'))}\n[[ratelimits]]\nname = "RATE_LIMITER"\nnamespace_id = "1001"\nsimple = { limit = 120, period = 60 }\n`);
+  const generated = createCloudflareConfig({ KEYBLOOM_D1_DATABASE_ID: '2f91ab9c-b7af-4904-9f18-a86e7eb30be7' });
+  generated.name = 'keybloom-license-test';
+  await writeFile(config, JSON.stringify(generated));
   await writeFile(join(temporary, '.dev.vars'), `ADMIN_TOKEN=${token}\n`);
-  execFileSync(process.execPath, [cli, 'd1', 'migrations', 'apply', 'keybloom-test', '--local', '--config', config, '--persist-to', persist], { cwd: root, env, stdio: 'pipe', timeout: 60000 });
+  const migration = [cli, 'd1', 'migrations', 'apply', 'DB', '--local', '--config', config, '--persist-to', persist];
+  execFileSync(process.execPath, migration, { cwd: root, env, stdio: 'pipe', timeout: 60000 });
+  // A later deploy must preserve the existing database and skip applied migrations.
+  const existingDevice = 'c'.repeat(64), existingStart = Date.now() - 1000;
+  execFileSync(process.execPath, [cli, 'd1', 'execute', 'DB', '--local', '--config', config, '--persist-to', persist,
+    '--command', `INSERT INTO trials (device_hash, started_at) VALUES ('${existingDevice}', ${existingStart})`],
+  { cwd: root, env, stdio: 'pipe', timeout: 60000 });
+  execFileSync(process.execPath, migration, { cwd: root, env, stdio: 'pipe', timeout: 60000 });
   const probe = createServer();
   await new Promise((resolvePort) => probe.listen(0, '127.0.0.1', resolvePort));
   const port = probe.address().port;
@@ -37,6 +47,8 @@ try {
     return { code: response.status, data: await response.json() };
   };
   assert.equal((await (await fetch(`${base}/health`)).json()).service, 'keybloom-license');
+  const retained = await call('/v1/status', { device: existingDevice });
+  assert.equal(retained.data.trial_expires_at, new Date(existingStart + 30 * 86400000).toISOString());
   const a = 'a'.repeat(64), b = 'b'.repeat(64);
   const trial = await call('/v1/status', { device: a });
   assert.equal(trial.data.status, 'trial');

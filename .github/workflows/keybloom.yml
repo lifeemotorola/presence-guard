@@ -65,6 +65,14 @@ jobs:
           cache-dependency-path: keybloom/license-service/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - name: Validate the Git-connected Cloudflare build without deploying
+        env:
+          KEYBLOOM_D1_DATABASE_ID: '2f91ab9c-b7af-4904-9f18-a86e7eb30be7'
+          WORKERS_CI: '1'
+          WORKERS_CI_BRANCH: main
+          WRANGLER_CI_OVERRIDE_NAME: keybloom-ci-test
+          WRANGLER_SEND_METRICS: 'false'
+        run: npm run deploy:cloudflare -- --dry-run
       - name: Exercise the local Cloudflare runtime and D1 migrations
         run: npm run test:runtime
 
