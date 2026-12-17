@@ -1,5 +1,5 @@
 /*
- * KeyBloom — original, offline typing studio.
+ * KeyBloom — original typing studio.
  * Copyright (C) 2026 Emmanuel Suah
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -16,8 +16,11 @@
     storageWarning: '', testSeconds: 60, customDraft: '', dialogAction: null, dialogCancel: null, result: null, toastTimer: null,
     lessonQuery: '', lessonGroup: '', lessonStatus: 'all', lessonPage: 1,
     storyId: '', fileDraft: null, fileError: '', fileReading: false, fileReadToken: 0,
-    targetPaint: null,
+    targetPaint: null, starting: false,
+    license: { phase: 'checking', allowed: false, busy: true, registered: false, persistent: false, trialExpiresAt: null, notice: null },
+    updates: { supported: false, phase: 'unsupported', autoCheck: false, currentVersion: '', version: null, percent: null },
   };
+  const bridge = window.keybloom;
 
   function loadProfile() {
     let raw;
@@ -278,6 +281,107 @@
       <section class="milestones-section"><div class="section-head"><div><div class="eyebrow">LITTLE WINS, BIG GROWTH</div><h2>Your milestones</h2><p>Lesson progress is kept; other milestones use your most recent ${E.MAX_RECORDS} sessions.</p></div><span class="quiet-pill">${earned} / ${milestones.length} reached</span></div><div class="milestone-grid">${milestoneMarkup}</div></section>`;
   }
 
+  function licenseNotice(notice) {
+    return ({
+      invalid_format: 'Enter a valid KeyBloom license key in the format KB-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX.',
+      invalid_or_in_use: 'This key is invalid, revoked, or already active on another computer. Release it there or contact the seller.',
+      offline: 'The license service could not be reached. Check your internet connection and try again.',
+      rate_limited: 'Too many attempts. Please wait a moment and try again.',
+      device_error: 'KeyBloom could not read this Windows computer’s identifier. Restart Windows or contact support.',
+      activated: 'Your license is active on this computer.',
+      session_only: 'Activated for this session only. Windows secure storage was unavailable, so keep your key and enter it again next time.',
+      released: 'The license was released. You may activate it on another computer.',
+      released_offline: 'The license was released. Reconnect to check whether any trial time remains.',
+      clear_failed: 'The license was released, but its local copy could not be removed. Check file permissions and try again.',
+      release_first: 'Release your current license before activating a different key.',
+    })[notice] || '';
+  }
+  function trialDate(value) {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' }).format(date) : 'soon';
+  }
+  function keyControls(place, state) {
+    return `<div class="license-controls"><label for="license-${place}-key">License key</label>
+      <div class="license-entry"><input type="password" id="license-${place}-key" maxlength="80" autocomplete="off" spellcheck="false" placeholder="KB-XXXXXXXX-…" ${state.busy ? 'disabled' : ''}>
+      <button type="button" class="btn btn-dark" data-action="license-activate" ${state.busy ? 'disabled' : ''}>Activate key</button></div></div>`;
+  }
+  function renderGate() {
+    const state = ui.license;
+    let title, description;
+    if (state.phase === 'checking') { title = 'Checking your license…'; description = 'Connecting securely. Your progress remains on this computer.'; }
+    else if (state.phase === 'unconfigured') { title = 'License service not configured.'; description = 'This build is not connected to a license service yet. Please contact the distributor for a configured release. Your progress has not been deleted.'; }
+    else if (state.phase === 'trial_expired') { title = 'Your trial has ended.'; description = 'Your 30-day trial is complete. Enter a license key to keep practicing on this computer. Your saved progress is still here.'; }
+    else if (state.phase === 'invalid_license') { title = 'Your license needs attention.'; description = 'This license is no longer active on this computer. Try another key, or check whether any trial time remains.'; }
+    else if (state.phase === 'device_error') { title = 'This computer could not be identified.'; description = 'KeyBloom needs a Windows computer identifier to validate a trial or license. Your progress is still here.'; }
+    else { title = 'Let’s reconnect.'; description = 'An internet connection is required when opening KeyBloom to validate your trial or license. Your progress is still here.'; }
+    const canEnter = !['checking', 'unconfigured', 'device_error'].includes(state.phase);
+    const notice = licenseNotice(state.notice);
+    return `<div class="license-gate-icon">${icon('leaf')}</div><div class="eyebrow">KEYBLOOM · YOUR TYPING STUDIO</div><h1 id="license-gate-title" tabindex="-1">${esc(title)}</h1><p>${esc(description)}</p>
+      ${canEnter ? keyControls('gate', state) : ''}
+      ${notice ? `<p class="online-notice" role="status">${esc(notice)}</p>` : ''}
+      <div class="online-actions">${!['checking', 'unconfigured'].includes(state.phase) ? `<button type="button" class="btn btn-subtle" data-action="license-check" ${state.busy ? 'disabled' : ''}>Try again</button>` : ''}
+      ${state.phase === 'invalid_license' ? `<button type="button" class="btn btn-subtle" data-action="license-trial" ${state.busy ? 'disabled' : ''}>Check remaining trial</button>` : ''}</div>
+      <div class="license-gate-foot">One computer per key · Practice data stays on this device</div>`;
+  }
+  function licenseSettings() {
+    const state = ui.license, busy = state.busy ? 'disabled' : '';
+    const status = state.phase === 'licensed' ? 'Licensed on this computer' : state.phase === 'trial' ? `Full-feature trial · ends ${trialDate(state.trialExpiresAt)}` : 'License needs attention';
+    const notice = licenseNotice(state.notice) || (state.phase === 'licensed' && !state.persistent ? licenseNotice('session_only') : '');
+    return `<h2>License &amp; trial</h2><p>${esc(status)}. An internet connection is required when KeyBloom opens.</p>
+      ${state.phase === 'licensed' ? `<button type="button" class="btn btn-subtle" data-action="license-release" ${busy}>Release license</button><p class="online-help">Release this key here before moving it to another computer. Your progress will stay on this device.</p>` : `${keyControls('settings', state)}<p class="online-help">Each license key can be active on one computer at a time.</p>`}
+      ${notice ? `<p class="online-notice" role="status">${esc(notice)}</p>` : ''}`;
+  }
+  function updateSettings() {
+    const state = ui.updates;
+    if (!state.supported) return `<h2>Software updates</h2><p>This portable edition is updated manually. The installed edition checks for updates in the background and asks before downloading or restarting.</p>`;
+    let description = ({
+      idle: 'Background checks are on by default. You can also check now.', checking: 'Checking for a newer version…', current: 'You are up to date.',
+      available: `Version ${state.version} is available. Choose Download to continue.`, downloading: `Downloading… ${state.percent || 0}%`,
+      downloaded: `Version ${state.version} is ready. Choose Restart & install when you are ready.`, installing: 'Starting the installer…',
+      error: 'Could not check for or download the update. Check your connection and try again.',
+    })[state.phase] || 'Check for a newer version.';
+    const busy = ['checking', 'downloading', 'installing'].includes(state.phase);
+    return `<h2>Software updates</h2><p>Installed version ${esc(state.currentVersion)}. Updates are unsigned; check that you trust the source.</p>
+      <label class="online-switch"><input id="update-auto" type="checkbox" ${state.autoCheck ? 'checked' : ''} ${busy ? 'disabled' : ''}> Check for updates in the background</label>
+      <p id="updates-status" class="online-help" role="status" aria-live="polite">${esc(description)}</p>
+      <div class="online-actions"><button type="button" class="btn btn-subtle" data-action="update-check" ${busy || state.phase === 'downloaded' ? 'disabled' : ''}>Check now</button>
+      ${state.phase === 'available' ? '<button type="button" class="btn btn-dark" data-action="update-download">Download update</button>' : ''}
+      ${state.phase === 'downloaded' ? '<button type="button" class="btn btn-dark" data-action="update-install">Restart &amp; install</button>' : ''}</div>
+      <p class="online-help">Nothing downloads or installs until you choose to. Closing KeyBloom does not install an update.</p>`;
+  }
+  function applyLicense(state) {
+    if (!state || typeof state.allowed !== 'boolean') return;
+    ui.license = state;
+    const running = ui.screen === 'session' && ui.run && ui.run.started && !ui.run.finished;
+    // Never cover or discard a practice that was already underway when the
+    // trial ended. The gate is shown immediately after it finishes or is left.
+    const deferred = !state.allowed && running;
+    const locked = !state.allowed && !deferred;
+    const gate = $('license-gate'), wasHidden = gate.hidden;
+    gate.hidden = !locked;
+    $('app-shell').inert = locked;
+    if (locked) $('app-shell').setAttribute('aria-hidden', 'true'); else $('app-shell').removeAttribute('aria-hidden');
+    $('trial-pending').hidden = !deferred;
+    $('license-summary').textContent = state.phase === 'licensed' ? 'Licensed on this computer' : state.phase === 'trial' ? `Trial ends ${trialDate(state.trialExpiresAt)}` : deferred ? 'Trial ended' : 'Online license checks';
+    if (locked) {
+      $('license-gate-content').innerHTML = renderGate();
+      if (wasHidden) requestAnimationFrame(() => $('license-gate-title')?.focus({ preventScroll: true }));
+    }
+    if ($('license-settings')) $('license-settings').innerHTML = licenseSettings();
+  }
+  function applyUpdates(state) {
+    if (!state || typeof state.supported !== 'boolean') return;
+    ui.updates = state;
+    const indicator = $('update-indicator');
+    indicator.hidden = !['available', 'downloaded'].includes(state.phase);
+    if (!indicator.hidden) indicator.querySelector('button').textContent = state.phase === 'downloaded' ? 'Update ready · View' : 'Update available · View';
+    if ($('updates-settings')) $('updates-settings').innerHTML = updateSettings();
+  }
+  async function doOnline(action) {
+    try { await action(); }
+    catch { toast('That action could not be completed. Please try again.'); }
+  }
+
   function renderSettings() {
     return `${pageIntro('MAKE IT YOURS', 'A comfortable way to learn.', 'Adjust your practice space. Your settings and progress live only on this computer.')}
       <div class="settings-layout"><section class="card settings-card"><h2>Your preferences</h2><p>Make a little room for the way you like to practice.</p>
@@ -285,7 +389,8 @@
       <div class="setting-row"><div><strong>On-screen keyboard</strong><p>Show the next key and a finger hint during practice.</p></div><label class="switch"><input type="checkbox" id="keyboard-setting" ${ui.profile.settings.keyboard ? 'checked' : ''}> Show</label></div>
       <div class="setting-row"><div><strong>Practice text size</strong><p>Make the practice text and typing box easier to read.</p></div><label for="practice-size" class="sr-only">Practice text size</label><select id="practice-size">${[['standard', 'Standard'], ['large', 'Large'], ['extra-large', 'Extra large']].map(([value, label]) => `<option value="${value}" ${ui.profile.settings.practiceSize === value ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
       <div class="setting-row"><div><strong>Reset this device</strong><p>Remove lesson completions, saved sessions, and preferences. This cannot be undone.</p></div></div><button class="btn btn-danger" data-action="reset">Reset progress</button></section>
-      <aside class="privacy-box">${icon('shield')}<h3>Just for you.</h3><p>No account, tracking, or internet connection is needed. KeyBloom stores practiced lesson IDs, session summaries, and aggregate letter counts from built-in exercises, not the text you type. Your custom passages, imported filenames, imported text, and their letter counts are not saved.</p><small>KeyBloom · made by Emmanuel Suah</small></aside></div>`;
+      <aside class="privacy-box">${icon('shield')}<h3>Just for you.</h3><p>Progress and settings stay on this computer. The license service receives a device identifier and, when used, your license key. Update checks contact GitHub. KeyBloom does not send the text you practice, custom passages, or imported files.</p><small>KeyBloom · made by Emmanuel Suah</small></aside></div>
+      <div class="online-settings-grid"><section class="card online-card" id="license-settings">${licenseSettings()}</section><section class="card online-card" id="updates-settings">${updateSettings()}</section></div>`;
   }
 
   const rows = [
@@ -423,6 +528,7 @@
     ui.screen = screen;
     $('workspace').scrollTop = 0;
     render();
+    applyLicense(ui.license);
   }
 
   async function readPracticeFile(file) {
@@ -454,7 +560,17 @@
     render(); $('file-message').focus({ preventScroll: true });
   }
 
-  function startRun(info) {
+  async function startRun(info) {
+    if (ui.starting || !bridge?.license || !ui.license.allowed) return;
+    const screen = ui.screen;
+    ui.starting = true;
+    try {
+      if (!await bridge.license.allowPractice()) { applyLicense(await bridge.license.state()); return; }
+      if (ui.screen !== screen || !ui.license.allowed) return;
+    } catch {
+      applyLicense({ ...ui.license, phase: 'offline', allowed: false, notice: 'offline' });
+      return;
+    } finally { ui.starting = false; }
     const lesson = info.kind === 'lesson' ? lessonById(info.lessonId) : null;
     if (info.kind === 'lesson' && !lesson) return;
     const custom = info.kind === 'custom' ? E.prepareCustomText(info.customText) : null;
@@ -498,7 +614,8 @@
     ui.screen = 'result';
     $('workspace').scrollTop = 0;
     render();
-    $('workspace').focus({ preventScroll: true });
+    applyLicense(ui.license);
+    if (ui.license.allowed) $('workspace').focus({ preventScroll: true });
   }
 
   const TARGET_WINDOW = 600;
@@ -611,7 +728,20 @@
     const button = event.target.closest('[data-action]');
     if (!button || button.disabled) return;
     const action = button.dataset.action;
-    if (action === 'navigate') navigate(button.dataset.screen);
+    if (action === 'license-activate' && bridge?.license) {
+      const input = button.closest('.license-controls')?.querySelector('input');
+      if (input) { const key = input.value; void doOnline(() => bridge.license.activate(key)); }
+    } else if (action === 'license-check' && bridge?.license) void doOnline(() => bridge.license.check());
+    else if (action === 'license-trial' && bridge?.license) void doOnline(() => bridge.license.useTrial());
+    else if (action === 'license-release' && bridge?.license) {
+      confirmDialog('Release this license?', 'This key can then be activated on another computer. Your progress stays here, but you may need a license to continue if your trial has ended.', 'Release license', () => void doOnline(() => bridge.license.release()));
+    } else if (action === 'open-updates') navigate('settings');
+    else if (action === 'update-check' && bridge?.updates) void doOnline(() => bridge.updates.check());
+    else if (action === 'update-download' && bridge?.updates) {
+      confirmDialog('Download this update?', `KeyBloom ${ui.updates.version} will be downloaded. You can choose when to restart and install it.`, 'Download', () => void doOnline(() => bridge.updates.download()));
+    } else if (action === 'update-install' && bridge?.updates) {
+      confirmDialog('Restart and install?', 'KeyBloom will close and run the downloaded installer, then restart. Saved progress stays on this computer.', 'Restart & install', () => void doOnline(() => bridge.updates.install()));
+    } else if (action === 'navigate') navigate(button.dataset.screen);
     else if (action === 'lesson') startRun({ kind: 'lesson', lessonId: button.dataset.id });
     else if (action === 'lesson-page' && ui.screen === 'lessons') {
       const page = Number(button.dataset.page);
@@ -675,7 +805,13 @@
     else updateLive(snapshot, true);
   });
   document.addEventListener('change', (event) => {
-    if (event.target.id === 'file-picker' && ui.screen === 'import') {
+    if (event.target.id === 'update-auto' && bridge?.updates) {
+      const enabled = event.target.checked;
+      void doOnline(async () => {
+        try { await bridge.updates.setAutoCheck(enabled); }
+        catch (error) { applyUpdates(await bridge.updates.state()); throw error; }
+      });
+    } else if (event.target.id === 'file-picker' && ui.screen === 'import') {
       const file = event.target.files && event.target.files[0];
       if (file) void readPracticeFile(file);
     } else if (event.target.id === 'lesson-page-select' && ui.screen === 'lessons') {
@@ -720,4 +856,14 @@
   ui.profile = loadProfile();
   $('lesson-nav-count').textContent = String(C.lessons.length);
   render();
+  if (bridge?.license && bridge?.updates) {
+    let licenseRevision = 0, updateRevision = 0;
+    bridge.license.onChange((state) => { licenseRevision += 1; applyLicense(state); });
+    bridge.updates.onChange((state) => { updateRevision += 1; applyUpdates(state); });
+    const firstLicense = licenseRevision, firstUpdate = updateRevision;
+    bridge.license.state().then((state) => { if (licenseRevision === firstLicense) applyLicense(state); }).catch(() => applyLicense({ ...ui.license, phase: 'offline', allowed: false, busy: false, notice: 'offline' }));
+    bridge.updates.state().then((state) => { if (updateRevision === firstUpdate) applyUpdates(state); }).catch(() => {});
+  } else {
+    applyLicense({ ...ui.license, phase: 'unconfigured', allowed: false, busy: false });
+  }
 })();

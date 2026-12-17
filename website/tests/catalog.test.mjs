@@ -150,3 +150,19 @@ test('important compatibility and installation limits remain visible', () => {
     assert.match(get(id).note, /not.*\.ccx/i);
   }
 });
+
+test('KeyBloom installer provenance and deployment status are reported honestly', () => {
+  const product = PRODUCTS.find((item) => item.id === 'keybloom');
+  assert.equal(product.installerArtifact, 'keybloom-online-update');
+  assert.equal(product.installerAsset, 'KeyBloom-Setup-1.4.0.exe');
+  assert.match(product.note, /may still be version 1\.3/i);
+  assert.match(product.note, /30-day trial.*startup/i);
+  const metadata = buildProvenance(product, goodRun, goodArtifact, { updateVersion: '1.4.0' });
+  const assets = [
+    { name: product.asset, state: 'uploaded', digest },
+    { name: product.installerAsset, state: 'uploaded' },
+    { name: 'keybloom.yml', state: 'uploaded' },
+  ];
+  assert.match(releaseBody([product], assets, { keybloom: metadata }), /KeyBloom: \[Download the update-enabled Windows installer 1\.4\.0\]/);
+  assert.doesNotMatch(releaseBody([product], assets.slice(0, 2), { keybloom: metadata }), /update-enabled Windows installer/);
+});

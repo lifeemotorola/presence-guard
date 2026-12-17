@@ -36,7 +36,7 @@
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
   </svg>
 
-  <div class="shell">
+  <div class="shell" id="app-shell" inert aria-hidden="true">
     <aside class="sidebar" aria-label="Main navigation">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true"><span></span><i></i><b></b></div>
@@ -59,13 +59,18 @@
           <p>Small steps.<br><strong>Big progress.</strong></p>
           <div class="side-card-detail">A little practice goes a long way.</div>
         </div>
-        <div class="private-note"><svg><use href="#i-shield"/></svg><span>Private &amp; offline<br><small>Saved on this device</small></span></div>
+        <div class="private-note"><svg><use href="#i-shield"/></svg><span>Progress stays local<br><small id="license-summary">Checking your license…</small></span></div>
+        <div id="update-indicator" class="update-indicator" role="status" aria-live="polite" hidden><button type="button" data-action="open-updates">Update available · View</button></div>
+        <div id="trial-pending" class="trial-pending" role="status" hidden>Your trial has ended. Finish this practice before activating.</div>
       </div>
     </aside>
     <main class="workspace" id="workspace" tabindex="-1">
       <div id="storage-warning" class="storage-warning" role="status" hidden></div>
       <div id="view" class="view"></div>
     </main>
+  </div>
+  <div id="license-gate" class="license-gate" role="dialog" aria-modal="true" aria-labelledby="license-gate-title">
+    <div class="license-gate-card" id="license-gate-content"><div class="eyebrow">KEYBLOOM</div><h1 id="license-gate-title" tabindex="-1">Checking your license…</h1><p>Connecting securely. Your progress remains on this computer.</p></div>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="confirm-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-message">

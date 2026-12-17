@@ -51,7 +51,7 @@ export function buildProvenance(product, run, artifact, previous) {
   };
   // A previous installer can outlive its Actions artifact. A new portable ZIP
   // without an update artifact must not hide the still-published installer.
-  if (product.id === 'forma-studio' && typeof previous?.updateVersion === 'string' && STABLE_VERSION.test(previous.updateVersion)) {
+  if (['forma-studio', 'keybloom'].includes(product.id) && typeof previous?.updateVersion === 'string' && STABLE_VERSION.test(previous.updateVersion)) {
     metadata.updateVersion = previous.updateVersion;
   }
   return metadata;
@@ -110,6 +110,13 @@ export function releaseBody(products, assets, metadata) {
     const installer = `FormaStudio-Setup-${updateVersion}.exe`;
     if (assets.some((item) => item.name === installer && item.state === 'uploaded') && assets.some((item) => item.name === 'forma-studio.yml' && item.state === 'uploaded')) {
       lines.push('', `Forma Studio: [Download the update-enabled Windows installer ${updateVersion}](${GITHUB}/releases/download/${DOWNLOAD_TAG}/${installer}). The installer and online updates are unsigned; see the guide before installing.`);
+    }
+  }
+  const keybloomVersion = metadata.keybloom?.updateVersion;
+  if (products.some((product) => product.id === 'keybloom') && typeof keybloomVersion === 'string' && STABLE_VERSION.test(keybloomVersion)) {
+    const installer = `KeyBloom-Setup-${keybloomVersion}.exe`;
+    if (assets.some((item) => item.name === installer && item.state === 'uploaded') && assets.some((item) => item.name === 'keybloom.yml' && item.state === 'uploaded')) {
+      lines.push('', `KeyBloom: [Download the update-enabled Windows installer ${keybloomVersion}](${GITHUB}/releases/download/${DOWNLOAD_TAG}/${installer}). Online license validation is required; the installer and updates are unsigned.`);
     }
   }
   // Preserve provenance for already-published assets even after Actions expires

@@ -446,3 +446,31 @@ html[data-practice-size="extra-large"] .typing-input { font-size: 23px; }
 @media (max-width: 760px) {
   .story-layout { grid-template-columns: 1fr; }
 }
+
+/* Online licensing and updates keep the practice surface quiet and local. */
+.license-gate { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; overflow: auto; padding: 24px; background: #edf3e9; }
+.license-gate-card { width: min(100%, 520px); padding: clamp(24px, 5vw, 42px); border: 1px solid #dfe9dd; border-radius: 20px; background: #fff; box-shadow: 0 18px 65px #1b473219; }
+.license-gate-icon { width: 48px; height: 48px; display: grid; place-items: center; margin-bottom: 20px; border-radius: 14px; background: #e4efe2; color: #628d6b; }
+.license-gate-icon svg { width: 23px; height: 23px; }
+.license-gate h1 { font: 400 clamp(27px, 4vw, 36px)/1.15 Georgia, serif; letter-spacing: -.7px; margin: 10px 0; }
+.license-gate p { color: #5e7765; font-size: 13px; line-height: 1.65; }
+.license-gate-foot { border-top: 1px solid #edf1ea; margin-top: 25px; padding-top: 18px; color: #779080; font-size: 11px; }
+.license-controls { margin-top: 20px; min-width: 0; }
+.license-controls label { display: block; margin-bottom: 8px; color: #3b5c46; font-size: 11px; font-weight: 750; }
+.license-entry { display: flex; gap: 8px; flex-wrap: wrap; }
+.license-entry input { min-width: min(100%, 220px); flex: 1 1 220px; padding: 10px 12px; border: 1px solid #d4e2d3; border-radius: 9px; color: #294435; background: #fbfdf9; }
+.license-entry .btn { flex: 0 0 auto; }
+.online-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+.online-notice, .license-gate .online-notice { color: #9a4f35; background: #fff5ef; border: 1px solid #f0ddcf; border-radius: 9px; padding: 10px 12px; font-size: 11px; line-height: 1.55; }
+.online-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
+.online-card { min-width: 0; padding: 22px; }
+.online-card h2 { font: 400 21px/1.2 Georgia, serif; margin: 0 0 8px; }
+.online-card p { color: #637c69; font-size: 11px; line-height: 1.6; }
+.online-card .online-notice { color: #9a4f35; }
+.online-switch { display: flex; align-items: flex-start; gap: 8px; color: #355b43; font-size: 11px; font-weight: 700; line-height: 1.5; margin-top: 18px; }
+.online-switch input { margin: 1px 0 0; }
+.online-help { margin: 12px 0 0; }
+.update-indicator, .trial-pending { margin-top: 14px; padding: 10px; border: 1px solid #416e58; border-radius: 9px; background: #315a47; color: #e0efe1; font-size: 10px; line-height: 1.5; }
+.update-indicator button { border: 0; padding: 0; color: #fff; background: transparent; font-weight: 750; text-align: left; }
+.update-indicator button:hover { text-decoration: underline; }
+@media (max-width: 760px) { .online-settings-grid { grid-template-columns: 1fr; } }

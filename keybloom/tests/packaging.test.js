@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
@@ -40,7 +42,7 @@ test('Windows package has an explicit publisher and pinned dependencies', () => 
   assert.equal(pkg.author, 'Emmanuel Suah');
   assert.equal(pkg.license, 'GPL-2.0-or-later');
   assert.equal(pkg.main, 'desktop/main.js');
-  assert.equal(pkg.version, '1.3.0');
+  assert.equal(pkg.version, '1.4.0');
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);
   for (const [name, version] of Object.entries(pkg.devDependencies)) {
@@ -48,4 +50,39 @@ test('Windows package has an explicit publisher and pinned dependencies', () => 
     assert.equal(lock.packages[`node_modules/${name}`].version, version);
   }
   assert.match(read('scripts/package-windows.cjs'), /CompanyName:\s*'Emmanuel Suah'/);
+});
+
+test('package configuration embeds only the validated public origin and rejects an unconfigured release', () => {
+  const buildPath = fs.mkdtempSync(path.join(os.tmpdir(), 'keybloom-config-'));
+  fs.mkdirSync(path.join(buildPath, 'desktop'));
+  try {
+    // Intercept only the Electron download. Run the real package script and
+    // afterCopy hook, then inspect the configuration that enters app.asar.
+    const script = `
+      const Module = require('node:module'), original = Module._load;
+      Module._load = function(name, ...args) {
+        if (name === '@electron/packager') return { packager: async (options) => {
+          const ignored = (p) => options.ignore.some((pattern) => pattern.test(p));
+          for (const p of ['/license-service/.dev.vars', '/license-service/wrangler.toml', '/tests/example.js']) {
+            if (!ignored(p)) throw new Error('Private or test source is not excluded: ' + p);
+          }
+          for (const p of ['/app/index.html', '/desktop/license.cjs']) {
+            if (ignored(p)) throw new Error('Runtime source is excluded: ' + p);
+          }
+          await options.afterCopy[0](process.env.TEST_BUILD_PATH);
+          return [];
+        } };
+        return original.call(this, name, ...args);
+      };
+      require('./scripts/package-windows.cjs');`;
+    const environment = { ...process.env, TEST_BUILD_PATH: buildPath, KEYBLOOM_LICENSE_ORIGIN: 'https://keybloom-ci.example.workers.dev', KEYBLOOM_REQUIRE_LICENSE_SERVICE: '1', KEYBLOOM_ADMIN_TOKEN: 'never-embed-this-secret' };
+    const result = spawnSync(process.execPath, ['-e', script], { cwd: ROOT, env: environment, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const config = fs.readFileSync(path.join(buildPath, 'desktop', 'runtime-config.json'), 'utf8');
+    assert.deepEqual(JSON.parse(config), { licenseOrigin: 'https://keybloom-ci.example.workers.dev' });
+    assert.doesNotMatch(config, /never-embed-this-secret/);
+    const missing = spawnSync(process.execPath, ['-e', script], { cwd: ROOT, env: { ...environment, KEYBLOOM_LICENSE_ORIGIN: '' }, encoding: 'utf8' });
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /deployed service/);
+  } finally { fs.rmSync(buildPath, { recursive: true, force: true }); }
 });

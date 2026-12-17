@@ -9,6 +9,7 @@ const dialogContent = $('#dialog-content');
 const status = $('#download-status');
 let category = 'all';
 let publicAssets = new Set();
+let publishedUpdates = {};
 let availability = 'checking';
 let activeProduct = null;
 let lastFocused = null;
@@ -37,8 +38,15 @@ const icon = (product) => `<span class="tool-icon color-${product.color}" aria-h
 const guideUrl = (product) => `${GITHUB}/blob/main/${product.guide}`;
 const shortPlatform = (product) => product.category === 'photoshop' ? 'Photoshop · UXP' : product.category === 'apps' ? 'Windows x64' : product.id === 'presence-guard' ? 'Windows · OBS 31.1' : 'Windows · OBS 33';
 
+function hasInstaller(product) {
+  if (!product.installerAsset || !publicAssets.has(product.installerAsset)) return false;
+  // A release upload can be interrupted after the installer is uploaded but
+  // before its channel is replaced. Only advertise it after the publisher has
+  // confirmed the channel/version and recorded that fact in release metadata.
+  return !product.installerChannel || (publicAssets.has(product.installerChannel) && publishedUpdates[product.id] === product.version);
+}
 function getDownload(product) {
-  if (product.installerAsset && publicAssets.has(product.installerAsset)) {
+  if (hasInstaller(product)) {
     return { direct: true, installer: true, href: `${GITHUB}/releases/download/${DOWNLOAD_TAG}/${product.installerAsset}`, label: 'Download', title: `Download ${product.name} installer` };
   }
   if (publicAssets.has(product.asset)) {
@@ -112,7 +120,7 @@ function sourceText(product) {
 function renderDialog(product) {
   const download = getDownload(product);
   dialogContent.innerHTML = `<div class="dialog-inner">
-    <div class="dialog-top">${icon(product)}<div class="dialog-heading"><p class="dialog-kicker">${categoryLabels[product.category]} &nbsp;·&nbsp; VERSION ${escapeHtml(product.version)}</p><h2 id="dialog-title">${escapeHtml(product.name)}</h2></div><button class="dialog-close" type="button" aria-label="Close details">×</button></div>
+    <div class="dialog-top">${icon(product)}<div class="dialog-heading"><p class="dialog-kicker">${categoryLabels[product.category]} &nbsp;·&nbsp; ${escapeHtml(product.versionLabel || 'VERSION')} ${escapeHtml(product.version)}</p><h2 id="dialog-title">${escapeHtml(product.name)}</h2></div><button class="dialog-close" type="button" aria-label="Close details">×</button></div>
     <p id="dialog-description" class="dialog-description">${escapeHtml(product.detail)}</p>
     <div class="dialog-compat"><span aria-hidden="true">✳</span><span><strong>Works with</strong><br>${escapeHtml(product.compatibility)}</span></div>
     <h3 class="dialog-section-title">A few steps to get started</h3>
@@ -154,7 +162,7 @@ function refreshDialogDownload() {
 function updateStatus() {
   const message = status.querySelector('p');
   if (availability === 'checking') return;
-  const directCount = PRODUCTS.filter((product) => publicAssets.has(product.asset) || (product.installerAsset && publicAssets.has(product.installerAsset))).length;
+  const directCount = PRODUCTS.filter((product) => publicAssets.has(product.asset) || hasInstaller(product)).length;
   if (directCount === PRODUCTS.length) {
     message.textContent = 'Direct downloads are hosted on GitHub Releases. Some Windows builds are unsigned; check the requirements, guide, and published checksums before running them.';
   } else if (directCount > 0) {
@@ -174,12 +182,24 @@ async function checkDownloads() {
     if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
     const release = await response.json();
     if (!Array.isArray(release.assets) || release.draft) throw new Error('Invalid release response');
-    const expected = new Set(PRODUCTS.flatMap((product) => [product.asset, product.installerAsset].filter(Boolean)));
+    const expected = new Set(PRODUCTS.flatMap((product) => [product.asset, product.installerAsset, product.installerChannel].filter(Boolean)));
     publicAssets = new Set(release.assets.filter((asset) => asset.state === 'uploaded' && expected.has(asset.name)).map((asset) => asset.name));
+    publishedUpdates = {};
+    const match = (typeof release.body === 'string' ? release.body : '').match(/<!-- creator-toolkit-metadata:([A-Za-z0-9+/=]+) -->/);
+    if (match && match[1].length <= 100_000) {
+      try {
+        const bytes = Uint8Array.from(atob(match[1]), (character) => character.charCodeAt(0));
+        const metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        for (const product of PRODUCTS) {
+          if (typeof metadata?.[product.id]?.updateVersion === 'string') publishedUpdates[product.id] = metadata[product.id].updateVersion;
+        }
+      } catch { /* Missing or invalid provenance cannot advertise a channel. */ }
+    }
     availability = 'ready';
   } catch {
     availability = 'unavailable';
     publicAssets = new Set();
+    publishedUpdates = {};
   } finally {
     clearTimeout(timer);
     // Do not destroy keyboard focus in a card if the request completes mid-use.
