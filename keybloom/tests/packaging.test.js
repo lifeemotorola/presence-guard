@@ -86,3 +86,15 @@ test('package configuration embeds only the validated public origin and rejects 
     assert.match(missing.stderr, /deployed service/);
   } finally { fs.rmSync(buildPath, { recursive: true, force: true }); }
 });
+
+test('Windows CI diagnostics retain the actual failure and exit status', () => {
+  const runner = path.join(ROOT, 'scripts', 'ci-exec.cjs');
+  const env = { ...process.env, GITHUB_ACTIONS: 'true' };
+  const failed = spawnSync(process.execPath, [runner, '-e', "console.error('failure 100%'); process.exitCode = 7;"], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(failed.status, 7);
+  assert.match(failed.stderr, /failure 100%/);
+  assert.match(failed.stdout, /::error title=KeyBloom CI step failed::failure 100%25%0A/);
+  const passed = spawnSync(process.execPath, [runner, '-e', "console.log('ok')"], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(passed.status, 0);
+  assert.doesNotMatch(passed.stdout, /::error/);
+});

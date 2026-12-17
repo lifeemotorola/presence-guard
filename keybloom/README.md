@@ -180,7 +180,10 @@ and exercise the packaged app, a local Worker/D1 license fixture, checksum
 rejection, a real NSIS update/restart, progress retention, and safe uninstall.
 Those Windows tests must pass in Actions; browser and unit tests alone do not
 prove a Windows installer works. Automated tests do not replace real-user,
-accessibility or security testing.
+accessibility or security testing. Review `npm audit` before release: the build
+chain currently includes a high-severity advisory in its transitive `tar`
+dependency. Do not feed untrusted archives into build tools. The packaged
+production dependencies had no reported advisories in the latest local check.
 
 The service needs a Cloudflare account, database, admin secret and endpoint;
 see the [operator guide](https://github.com/lifeemotorola/presence-guard/blob/main/keybloom/license-service/README.md). Production builds embed

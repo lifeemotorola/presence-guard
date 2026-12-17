@@ -106,7 +106,7 @@ jobs:
       - name: Build the portable Windows app
         env:
           KEYBLOOM_REQUIRE_LICENSE_SERVICE: ${{ steps.license.outputs.publishable == 'true' && '1' || '0' }}
-        run: npm run package:win
+        run: node scripts/ci-exec.cjs scripts/package-windows.cjs
       - name: Check packaged files and publisher metadata
         shell: pwsh
         run: |
@@ -127,11 +127,11 @@ jobs:
           KEYBLOOM_COURSE_SCREENSHOT: ${{ runner.temp }}\keybloom-course.png
           KEYBLOOM_STORY_SCREENSHOT: ${{ runner.temp }}\keybloom-story.png
           KEYBLOOM_FILE_SCREENSHOT: ${{ runner.temp }}\keybloom-file.png
-        run: npm run test:desktop
+        run: node scripts/ci-exec.cjs tests/desktop-smoke.cjs
       - name: Exercise real license client with a local Worker and D1 fixture
-        run: npm run test:desktop-license
+        run: node scripts/ci-exec.cjs tests/desktop-license-integration.cjs
       - name: Build the update-enabled installer and feed
-        run: npm run package:installer
+        run: node scripts/ci-exec.cjs scripts/package-installer.cjs
       - name: Test install, real updater, restart, and safe uninstall
         shell: pwsh
         run: |
@@ -152,7 +152,7 @@ jobs:
           $env:KEYBLOOM_EXE = Join-Path $target 'KeyBloom.exe'
           $env:KEYBLOOM_UPDATE_FEED = (Resolve-Path 'out/updates/keybloom.yml').Path
           $env:KEYBLOOM_UPDATE_SETUP = $installer
-          node tests/desktop-update-integration.cjs
+          node scripts/ci-exec.cjs tests/desktop-update-integration.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Installed updater integration failed' }
           if ((Get-Content $personal -Raw) -ne 'personal file sentinel') { throw 'Online update damaged a personal file' }
           $uninstaller = Join-Path $target 'Uninstall KeyBloom.exe'
