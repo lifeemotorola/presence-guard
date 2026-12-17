@@ -34,7 +34,7 @@ const { version } = require('../package.json');
       OriginalFilename: 'KeyBloom.exe',
     },
     ignore: [/^\/(out|test-results|tests|scripts|license-service)(\/|$)/],
-    afterCopy: [async (buildPath) => {
+    afterCopy: [async ({ buildPath }) => {
       await fs.writeFile(path.join(buildPath, 'desktop', 'runtime-config.json'), `${JSON.stringify({ licenseOrigin: origin })}\n`);
     }],
   });

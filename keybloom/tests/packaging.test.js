@@ -69,7 +69,8 @@ test('package configuration embeds only the validated public origin and rejects 
           for (const p of ['/app/index.html', '/desktop/license.cjs']) {
             if (ignored(p)) throw new Error('Runtime source is excluded: ' + p);
           }
-          await options.afterCopy[0](process.env.TEST_BUILD_PATH);
+          // @electron/packager 20 passes a single hook-argument object.
+          await options.afterCopy[0]({ buildPath: process.env.TEST_BUILD_PATH, electronVersion: '45.2.1', platform: 'win32', arch: 'x64' });
           return [];
         } };
         return original.call(this, name, ...args);
