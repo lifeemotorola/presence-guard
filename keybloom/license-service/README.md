@@ -1,7 +1,7 @@
 # KeyBloom license service — operator guide
 
 This directory contains a Cloudflare Worker and D1 database for KeyBloom 1.4.
-**It is not deployed by this repository.** A Cloudflare account, a deployed
+Merging the source alone does not deploy it. A Cloudflare account, a deployed
 HTTPS origin, and a release built with that origin are required before trials
 or registration work. A build without an origin is deliberately locked and is
 for testing only. Do not distribute that build as a usable product.
@@ -40,7 +40,62 @@ embedded in each release. Keep old origins operational during a migration, or
 existing users will need to install a new build manually. Do not put tokens,
 customer keys, `.dev.vars`, a database dump, or a real `wrangler.toml` into Git.
 
-1. Install Node.js 22 and sign into Wrangler on the operator's computer:
+### Option A: Cloudflare Workers Builds (GitHub)
+
+Use a **Worker**, not a Pages project. The repository root has no `package.json`;
+the project root must be set to the service directory below.
+
+1. In Cloudflare **Storage & databases → D1**, create a database named
+   `keybloom-licenses`. Copy its **database ID** (UUID); this is not an API
+   token. If you already have a KeyBloom database, use its existing ID rather
+   than creating a new one. Pointing at a different database would separate
+   users from their existing trials and licenses.
+2. In **Workers & Pages**, connect the Worker to this GitHub repository. In
+   the Worker's **Settings → Builds**, configure:
+
+   | Setting | Value |
+   | --- | --- |
+   | Production branch | `main` |
+   | Root directory | `keybloom/license-service` |
+   | Build command | `npm ci --include=dev` |
+   | Deploy command | `npm run deploy:cloudflare` |
+   | Preview builds | Disabled |
+
+   The included `.node-version` selects Node.js 22.22.3. Under **Build
+   variables and secrets**, add `KEYBLOOM_D1_DATABASE_ID` with the UUID from
+   step 1. Optionally set `KEYBLOOM_RATE_LIMIT_NAMESPACE_ID` to a positive
+   integer unique to your Cloudflare account; the default is `1001`. If another
+   Worker already uses that ID, choose a different one. These are build
+   variables, not the admin secret. Workers Builds supplies the connected
+   Worker's name automatically.
+3. Under the Worker's **Settings → Variables and Secrets**, add an encrypted
+   **Worker secret** named `ADMIN_TOKEN`. Generate at least 32 random
+   characters (32 random bytes encoded as hex is a good choice) and store the
+   value in a password manager. Do not put it in a build variable, Git, or a
+   chat. If the dashboard will only let you add the secret after the first
+   deployment, deploy once, add it there, and deploy the secret change; the
+   service deliberately returns 503 until it is configured.
+4. The Workers Builds **API token** selected in **Settings → Builds** must
+   have permission to deploy the Worker and **Account → D1 → Edit** to apply
+   migrations. Add D1 permission to that token if Cloudflare reports a
+   migration permission error; never paste the token into Git or chat.
+5. Save and retry the production build. The deploy command generates an
+   ignored Wrangler config using your database ID, applies pending D1
+   migrations, then deploys the Worker. It never creates or replaces the
+   database, and it stops if a migration fails. It refuses non-`main` Workers
+   Builds and disables Worker version URLs; do not connect previews or staging
+   to the production D1 database. Existing Worker runtime secrets are retained
+   on later deployments.
+
+**Production database changes happen before the new Worker is deployed.** Back
+up D1 and review migrations for backwards compatibility; a Worker rollback
+alone does not roll back database changes. Follow the release steps below after
+the service is healthy.
+
+### Option B: Deploy manually with Wrangler
+
+1. Install Node.js 22.19 or later and sign into Wrangler on the operator's
+   computer:
 
    ```sh
    cd keybloom/license-service
@@ -49,6 +104,8 @@ customer keys, `.dev.vars`, a database dump, or a real `wrangler.toml` into Git.
    npx wrangler d1 create keybloom-licenses
    ```
 
+   If a KeyBloom database already exists, keep using it instead of creating a
+   new one.
 2. Copy `wrangler.toml.example` to `wrangler.toml`. Replace the example
    `database_id` with the ID returned by Cloudflare. Choose a numeric
    `namespace_id` unique to your Cloudflare account for the rate-limit binding.
@@ -67,14 +124,17 @@ customer keys, `.dev.vars`, a database dump, or a real `wrangler.toml` into Git.
    Enter the token into Wrangler's prompt; never put it in the source or tell
    it to an assistant. The D1 migration must be applied before the service can
    become healthy. A deployment is not a database backup.
-4. Check `https://YOUR-HOST/health` on the deployed origin. It must return JSON
+
+### Complete the release after either deployment
+
+1. Check `https://YOUR-HOST/health` on the deployed origin. It must return JSON
    with `status: "ready"`, `service: "keybloom-license"`, and `api: 1`. HTTPS
    redirects, paths, ports other than 443, and IP-address origins are rejected
    by the app. Set the GitHub Actions **repository variable**
    `KEYBLOOM_LICENSE_ORIGIN` to the public origin, for example
    `https://license.your-domain.com` (no path or trailing credentials). The
    origin is public; **do not put the admin token in this variable**.
-5. Run the **KeyBloom** workflow on `main`. It checks the deployed health
+2. Run the **KeyBloom** workflow on `main`. It checks the deployed health
    endpoint and runs the Windows integration tests before uploading release-
    eligible artifacts. With no origin, the workflow labels its output
    `keybloom-testing-only-windows-x64` and does not publish an installer/feed.
