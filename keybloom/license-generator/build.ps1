@@ -44,6 +44,24 @@ if (-not $SkipTests) {
     } finally {
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
+
+    # Also launch the actual packaged executable, not only the test build that
+    # contains the same form and client. No service or credentials are used.
+    $process = Start-Process -FilePath $exe -PassThru
+    try {
+        if (-not $process.WaitForInputIdle(15000)) { throw 'The generator window did not become ready.' }
+        $process.Refresh()
+        if ($process.HasExited -or $process.MainWindowTitle -ne 'KeyBloom License Generator') {
+            throw 'The packaged generator window did not open correctly.'
+        }
+        if (-not $process.CloseMainWindow()) { throw 'The generator window did not close.' }
+        if (-not $process.WaitForExit(10000)) { throw 'The generator process did not exit.' }
+        if ($process.ExitCode -ne 0) { throw 'The generator exited with an error.' }
+        Write-Host 'Packaged generator window opened and closed successfully.'
+    } finally {
+        if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+        $process.Dispose()
+    }
 }
 
 # A release contains the executable, instructions, GPL license, and the source

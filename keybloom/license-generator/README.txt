@@ -1,8 +1,10 @@
 KEYBLOOM LICENSE GENERATOR — PRIVATE OWNER TOOL
 
 This is a separate Windows application for the KeyBloom operator. It does not
-contain a token and is not needed by customers. Windows 10/11 with .NET Framework
-4.7.2 or newer and an internet connection are required.
+contain a token and is not needed by customers. The source and GitHub Actions
+artifacts may be public: security depends on keeping ADMIN_TOKEN secret, not on
+hiding this tool. Windows 10/11 with .NET Framework 4.7.2 or newer and an
+internet connection are required.
 
 1. Extract the archive and open KeyBloom-License-Generator.exe.
 2. Enter your own deployed service origin (for example, your workers.dev HTTPS

@@ -99,6 +99,22 @@ jobs:
           name: keybloom-license-generator
           path: keybloom/out/license-generator/
           if-no-files-found: error
+      - name: Download and verify the generator artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: keybloom-license-generator
+          path: ${{ runner.temp }}\keybloom-generator-verified
+      - name: Check generator artifact contents and executable hash
+        shell: pwsh
+        run: |
+          $download = Join-Path $env:RUNNER_TEMP 'keybloom-generator-verified'
+          foreach ($item in @('KeyBloom-License-Generator.exe', 'README.txt', 'LICENSE.txt', 'SHA256SUMS.txt', 'SOURCE/keybloom/license-generator/LicenseGenerator.cs', 'SOURCE/keybloom/license-generator/build.ps1', 'SOURCE/keybloom/license-service/src/service.mjs')) {
+            if (-not (Test-Path (Join-Path $download $item))) { throw "Missing generator artifact file: $item" }
+          }
+          $original = (Get-FileHash -Algorithm SHA256 'out/license-generator/KeyBloom-License-Generator.exe').Hash
+          $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $download 'KeyBloom-License-Generator.exe')).Hash
+          if ($original -ne $actual) { throw 'Downloaded generator does not match the tested executable.' }
+          if ((Get-Content (Join-Path $download 'SHA256SUMS.txt') -Raw).Trim() -ne "$($actual.ToLowerInvariant())  KeyBloom-License-Generator.exe") { throw 'Incorrect generator checksum.' }
       - name: Upload generator UI screenshot
         uses: actions/upload-artifact@v4
         with:
@@ -152,6 +168,10 @@ jobs:
           foreach ($item in @('KeyBloom.exe', 'resources/app.asar', 'LICENSE', 'LICENSES.chromium.html', 'INSTALL.txt', 'STORY-CREDITS.txt', 'KEYBLOOM-LICENSE.txt', 'UPDATER-NOTICES.txt', 'SOURCE/BUILD.txt', 'SOURCE/desktop/license.cjs', 'SOURCE/desktop/updater.cjs', 'SOURCE/package-lock.json')) {
             if (-not (Test-Path (Join-Path $folder $item))) { throw "Missing package file: $item" }
           }
+          if (Test-Path "$folder/SOURCE/license-generator") { throw 'The private owner tool is in the customer source package.' }
+          $members = node -e "for (const p of require('@electron/asar').listPackage('out/KeyBloom-win32-x64/resources/app.asar')) console.log(p)"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the packaged application.' }
+          if ($members -match '^[/\\](license-service|license-generator)([/\\]|$)') { throw 'Private service or owner tool is in the customer application.' }
           $info = (Get-Item "$folder/KeyBloom.exe").VersionInfo
           $package = Get-Content package.json -Raw | ConvertFrom-Json
           $info | Format-List CompanyName,ProductName,FileDescription,FileVersion

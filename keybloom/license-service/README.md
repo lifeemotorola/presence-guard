@@ -167,9 +167,11 @@ service stores only its hash and cannot recover it. If a request fails after
 issuance has started, the service may already have created a key; the tool
 will not retry automatically, and generating again creates a different key.
 The tool does not sell, email, track customer identities, or distribute keys.
-Do not include it in the customer-facing app. It is unsigned, and a checksum
-alone does not establish publisher authenticity. Source and build instructions
-are included with the artifact and in `keybloom/license-generator/`.
+Do not include it in the customer-facing app. The source and workflow artifacts
+may be public; security depends on keeping `ADMIN_TOKEN` secret, not on hiding
+the generator. The executable is unsigned, and a checksum alone does not
+establish publisher authenticity. Source and build instructions are included
+with the artifact and in `keybloom/license-generator/`.
 
 ### Command-line administration
 
