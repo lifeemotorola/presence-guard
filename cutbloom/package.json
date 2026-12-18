@@ -1,0 +1,30 @@
+{
+  "name": "cutbloom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "A private, in-browser background removal and cutout studio.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "npm run build && node --test tests/browser/*.test.mjs"
+  },
+  "dependencies": {
+    "@imgly/background-removal-data": "1.4.5",
+    "lucide-react": "0.468.0",
+    "onnxruntime-web": "1.17.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
+    "@sparticuz/chromium": "141.0.0",
+    "fflate": "0.8.4",
+    "playwright-core": "1.56.1",
+    "pngjs": "7.0.0",
+    "vite": "6.4.6"
+  }
+}

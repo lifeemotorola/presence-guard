@@ -1,0 +1,46 @@
+CutBloom — third-party notices
+
+CutBloom is an independent project and is not affiliated with Canva or IMG.LY.
+Its source is made available under AGPL-3.0-only; see AGPL-3.0.md. The model
+preprocessing and mask handling in src/ai-remover.js were adapted from
+@imgly/background-removal 1.4.5, copyright IMG.LY GmbH, distributed under
+its AGPL license: https://github.com/imgly/background-removal-js
+
+The application uses the medium IS-Net model and WebAssembly resources from
+@imgly/background-removal-data 1.4.5, copyright IMG.LY GmbH, distributed under
+the AGPL license included in that package. Its ThirdPartyLicenses.json lists:
+  ISNET model — MIT — https://github.com/xuebinqin/DIS
+  ONNX Runtime Web — MIT — https://www.npmjs.com/package/onnxruntime-web
+The DIS repository's code license is Apache-2.0 (APACHE-2.0.txt). The data
+package's model-license metadata and the upstream code license describe
+different materials; review the upstream terms for your intended use.
+
+Other production dependencies (some are bundled transitively):
+  ONNX Runtime Web and ONNX Runtime Common 1.17.3 — Microsoft Corporation,
+    MIT; ONNX-RUNTIME-MIT.txt. The bundled runtime also contains long.js,
+    copyright 2009 The Closure Library Authors and 2020 Daniel Wirtz /
+    The long.js Authors, Apache-2.0; APACHE-2.0.txt.
+  FlatBuffers 1.12.0 — The FlatBuffers project, Apache-2.0; APACHE-2.0.txt.
+  protobuf.js and @protobufjs packages — Daniel Wirtz, BSD-3-Clause;
+    PROTOBUF-BSD-3-CLAUSE.txt and PROTOBUFJS-MODULES-BSD-3-CLAUSE.txt.
+  React, React DOM and scheduler 18.3.1 / 0.23.2 — Facebook, Inc. and its
+    affiliates, MIT; REACT-MIT.txt.
+  Lucide React 0.468.0 — Lucide Contributors; portions by Cole Bemis;
+    ISC; LUCIDE-ISC.txt.
+  platform 1.3.6 — Benjamin Tan and John-David Dalton, MIT; PLATFORM-MIT.txt.
+  loose-envify 1.4.0 — Andres Suarez, MIT; LOOSE-ENVIFY-MIT.txt.
+  js-tokens 4.0.0 — Simon Lydell, MIT; JS-TOKENS-MIT.txt.
+  guid-typescript 1.0.9 — author listed as nicolas, ISC according to its npm
+    package metadata: https://github.com/NicolasDeveloper/guid-typescript
+
+Build dependency:
+  fflate 0.8.4 — Arjun Barrett, MIT; FFLATE-MIT.txt.
+
+Fonts:
+  DM Sans — SIL Open Font License 1.1; ../fonts/DM-SANS-LICENSE.txt.
+  Plus Jakarta Sans — SIL Open Font License 1.1;
+    ../fonts/PLUS-JAKARTA-SANS-LICENSE.txt.
+
+See package-lock.json in the source archive for the complete dependency list
+and exact versions. All software is provided without warranty under its
+respective license terms.
