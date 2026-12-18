@@ -152,9 +152,33 @@ periodically; downloads and restart/install always require user approval.
 
 ## Issue and administer keys
 
-On a trusted operator computer, set `KEYBLOOM_LICENSE_ORIGIN` and
-`KEYBLOOM_ADMIN_TOKEN` in the environment, without putting secrets in shell
-history. For example, in PowerShell, read the token securely:
+### Windows license generator
+
+The separate owner-only **KeyBloom License Generator** provides a graphical
+way to issue keys. Download its Windows artifact from the trusted KeyBloom
+workflow, extract it, and open `KeyBloom-License-Generator.exe` on a trusted
+operator computer. Enter your own deployed HTTPS service origin and the same
+`ADMIN_TOKEN` stored as the Worker secret, then select **Generate license
+key**. Verify the hostname: the preflight health check is not proof that a
+service belongs to you. The token is masked and is never saved by the tool.
+
+Copy and store the key securely before closing or generating another: the
+service stores only its hash and cannot recover it. If a request fails after
+issuance has started, the service may already have created a key; the tool
+will not retry automatically, and generating again creates a different key.
+The tool does not sell, email, track customer identities, or distribute keys.
+Do not include it in the customer-facing app. The source and workflow artifacts
+may be public; security depends on keeping `ADMIN_TOKEN` secret, not on hiding
+the generator. The executable is unsigned, and a checksum alone does not
+establish publisher authenticity. Source and build instructions are included
+with the artifact and in `keybloom/license-generator/`.
+
+### Command-line administration
+
+To issue, reset, or revoke a key from the command line, on a trusted operator
+computer set `KEYBLOOM_LICENSE_ORIGIN` and `KEYBLOOM_ADMIN_TOKEN` in the
+environment, without putting secrets in shell history. For example, in
+PowerShell, read the token securely:
 
 ```powershell
 $env:KEYBLOOM_LICENSE_ORIGIN = 'https://license.your-domain.com'
