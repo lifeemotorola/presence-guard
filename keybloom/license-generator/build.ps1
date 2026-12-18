@@ -50,10 +50,14 @@ if (-not $SkipTests) {
     $process = Start-Process -FilePath $exe -PassThru
     try {
         if (-not $process.WaitForInputIdle(15000)) { throw 'The generator window did not become ready.' }
-        $process.Refresh()
-        if ($process.HasExited -or $process.MainWindowTitle -ne 'KeyBloom License Generator') {
-            throw 'The packaged generator window did not open correctly.'
-        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            $process.Refresh()
+            if ($process.HasExited) { throw 'The packaged generator exited before its window opened.' }
+            if ($process.MainWindowTitle -eq 'KeyBloom License Generator') { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($process.MainWindowTitle -ne 'KeyBloom License Generator') { throw 'The packaged generator window did not open correctly.' }
         if (-not $process.CloseMainWindow()) { throw 'The generator window did not close.' }
         if (-not $process.WaitForExit(10000)) { throw 'The generator process did not exit.' }
         if ($process.ExitCode -ne 0) { throw 'The generator exited with an error.' }
