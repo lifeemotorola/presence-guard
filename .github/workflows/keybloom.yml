@@ -76,6 +76,36 @@ jobs:
       - name: Exercise the local Cloudflare runtime and D1 migrations
         run: npm run test:runtime
 
+  license-generator:
+    name: Private Windows license generator
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: keybloom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and test the separate owner tool
+        shell: pwsh
+        env:
+          KEYBLOOM_KEYGEN_SCREENSHOT: ${{ runner.temp }}\keybloom-license-generator.png
+        run: ./license-generator/build.ps1
+      - name: Upload owner tool and source
+        uses: actions/upload-artifact@v4
+        with:
+          name: keybloom-license-generator
+          path: keybloom/out/license-generator/
+          if-no-files-found: error
+      - name: Upload generator UI screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: keybloom-license-generator-ui
+          path: ${{ runner.temp }}\keybloom-license-generator.png
+          if-no-files-found: error
+
   windows:
     name: Windows app, license and updater integration
     runs-on: windows-latest

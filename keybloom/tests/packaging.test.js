@@ -63,7 +63,7 @@ test('package configuration embeds only the validated public origin and rejects 
       Module._load = function(name, ...args) {
         if (name === '@electron/packager') return { packager: async (options) => {
           const ignored = (p) => options.ignore.some((pattern) => pattern.test(p));
-          for (const p of ['/license-service/.dev.vars', '/license-service/wrangler.toml', '/tests/example.js']) {
+          for (const p of ['/license-service/.dev.vars', '/license-service/wrangler.toml', '/license-generator/LicenseGenerator.cs', '/tests/example.js']) {
             if (!ignored(p)) throw new Error('Private or test source is not excluded: ' + p);
           }
           for (const p of ['/app/index.html', '/desktop/license.cjs']) {
