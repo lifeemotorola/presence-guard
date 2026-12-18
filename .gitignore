@@ -16,6 +16,7 @@
 !/mixbloom
 !/dockbloom
 !/cuebloom
+!/cutbloom
 !/scenetrace
 !/photoshop-export-kit
 !/photoshop-face-retouch
@@ -100,6 +101,11 @@
 /forma-studio/out/
 /forma-studio/third-party/manifold-3d/build/
 /forma-studio/test-results/
+
+# CutBloom dependencies, generated assets, and test output
+/cutbloom/node_modules/
+/cutbloom/dist/
+/cutbloom/test-results/
 
 # TypeBloom binaries and test output are built in CI
 /typebloom/out/
