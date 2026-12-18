@@ -5,7 +5,24 @@ IS-Net model locally to make a cutout, then lets you refine the mask and export
 a PNG. It is inspired by familiar background-removal workflows; it is not a
 Canva product, and results are not guaranteed to match any other service.
 
-## Try it locally
+## Windows portable package
+
+The Windows x64 package contains `CutBloom.exe` and the browser app with its AI
+model. Extract the entire ZIP, run `CutBloom.exe`, and leave its window open
+while using the editor in Chrome or Edge. Closing the window stops the local
+workspace. The executable is unsigned; see `windows/README-WINDOWS.txt` for
+requirements, privacy, and security details. No installer or automatic updater
+is included.
+
+To build the portable package from source, install Go 1.25+ and Node.js, run
+`npm ci` and `npm run build`, then run `node windows/package.mjs prepare`.
+From `windows/`, build `go build -trimpath -o ../out/CutBloom/CutBloom.exe .`.
+Copy the Go distribution's LICENSE and PATENTS to `out/CutBloom/GO-LICENSE.txt`
+and `GO-PATENTS.txt`, then run `node windows/package.mjs hash`. The Windows
+workflow tests the extracted package and verifies every file against its
+checksum manifest.
+
+## Try the web app locally
 
 You need Node.js 20.19+ (or a current Node 22 LTS), npm, and a modern browser
 with Canvas, WebAssembly, `createImageBitmap`, and blob-worker support.
@@ -42,11 +59,12 @@ browser tab: download before refreshing or replacing an edited image.
 
 The app processes the selected image in your browser and does not send it to a
 server. The bundled sample and static app files come from the site hosting
-CutBloom. On the first automatic removal, approximately **94 MiB (about
-100 MB)** of model and WebAssembly files are downloaded from that same site;
-subsequent use may reuse the browser's cache and the loaded session. Processing
-can take time and considerable memory. An internet connection is needed for
-the initial download, and offline use is not guaranteed.
+CutBloom. In the hosted web app, the first automatic removal downloads
+approximately **94 MiB (about 100 MB)** of model and WebAssembly files from that
+same site; subsequent use may reuse the browser's cache and the loaded session.
+The Windows portable package includes those files and serves them locally.
+Processing can take time and considerable memory. The hosted version needs an
+internet connection for the initial download; offline use is not guaranteed.
 
 The app itself has no account, image-upload API, or analytics. A person
 hosting a modified version is responsible for their own server configuration,

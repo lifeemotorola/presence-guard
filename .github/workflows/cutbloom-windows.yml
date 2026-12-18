@@ -1,0 +1,96 @@
+name: CutBloom Windows
+
+run-name: CutBloom Windows · ${{ github.ref_name }}
+
+on:
+  push:
+    paths:
+      - 'cutbloom/**'
+      - '.github/workflows/cutbloom-windows.yml'
+  pull_request:
+    paths:
+      - 'cutbloom/**'
+      - '.github/workflows/cutbloom-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'cutbloom-windows-${{ github.ref }}'
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Build and verify Windows x64 portable app
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: cutbloom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: cutbloom/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Install pinned web dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Test web helpers and package verification
+        run: npm test
+      - name: Build the web app and verify bundled model files
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node windows/package.mjs prepare
+      - name: Test and build the Windows launcher
+        shell: pwsh
+        run: |
+          Push-Location windows
+          try {
+            go vet ./...
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            go test ./...
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $env:CGO_ENABLED = '0'
+            go build -trimpath -buildvcs=false -ldflags '-s -w' -o ../out/CutBloom/CutBloom.exe .
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
+          $goRoot = (go env GOROOT).Trim()
+          Copy-Item (Join-Path $goRoot 'LICENSE') 'out/CutBloom/GO-LICENSE.txt'
+          Copy-Item (Join-Path $goRoot 'PATENTS') 'out/CutBloom/GO-PATENTS.txt'
+          node windows/package.mjs hash
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node windows/package.mjs verify
+      - name: Exercise the packaged app in Chrome or Edge
+        run: node windows/smoke.mjs out/CutBloom/CutBloom.exe
+      - name: Upload the portable Windows app
+        uses: actions/upload-artifact@v4
+        with:
+          name: cutbloom-windows-x64
+          path: cutbloom/out/CutBloom/
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 90
+      - name: Download the uploaded app for verification
+        uses: actions/download-artifact@v4
+        with:
+          name: cutbloom-windows-x64
+          path: ${{ runner.temp }}/cutbloom-verified
+      - name: Verify and exercise the actual downloaded package
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'cutbloom-verified'
+          node windows/package.mjs verify $folder
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node windows/smoke.mjs (Join-Path $folder 'CutBloom.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $folder 'CutBloom.exe')).Hash.ToLowerInvariant()
+          Add-Content $env:GITHUB_STEP_SUMMARY "### CutBloom Windows x64"
+          Add-Content $env:GITHUB_STEP_SUMMARY "- CutBloom.exe SHA-256: ``$hash``"
+          Add-Content $env:GITHUB_STEP_SUMMARY '- The executable is unsigned; checksums detect corruption but do not authenticate its publisher.'

@@ -27,6 +27,6 @@ test('export names, dimensions, and progress are safe and readable', () => {
   assert.equal(outputFilename(''), 'image-cutbloom.png');
   assert.equal(formatDimensions(1024, 2048), '1,024 × 2,048 px');
   assert.equal(clamp(300, 50, 200), 200);
-  assert.deepEqual(progressLabel('fetch:/models/medium', 50, 100), { title: 'Downloading the AI model', percent: 39, detail: 'This larger download happens the first time.' });
+  assert.deepEqual(progressLabel('fetch:/models/medium', 50, 100), { title: 'Loading the AI model', percent: 39, detail: 'This can take a moment the first time.' });
   assert.equal(progressLabel('compute:inference', 0, 1).percent, 92);
 });
