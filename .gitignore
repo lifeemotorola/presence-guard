@@ -105,6 +105,7 @@
 # CutBloom dependencies, generated assets, and test output
 /cutbloom/node_modules/
 /cutbloom/dist/
+/cutbloom/out/
 /cutbloom/test-results/
 
 # TypeBloom binaries and test output are built in CI

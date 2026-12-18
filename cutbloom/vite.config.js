@@ -25,7 +25,7 @@ function sourceArchive() {
       for (const child of readdirSync(path).sort()) add(`${relative}/${child}`);
     } else if (info.isFile()) files[`cutbloom/${relative}`] = new Uint8Array(readFileSync(path));
   };
-  for (const path of ['LICENSE.md', 'README.md', 'index.html', 'package.json', 'package-lock.json', 'vite.config.js', 'src', 'tests', 'public']) add(path);
+  for (const path of ['LICENSE.md', 'README.md', 'index.html', 'package.json', 'package-lock.json', 'vite.config.js', 'src', 'tests', 'public', 'windows']) add(path);
   return zipSync(files, { level: 0, mtime: new Date('2024-01-01T00:00:00Z') });
 }
 

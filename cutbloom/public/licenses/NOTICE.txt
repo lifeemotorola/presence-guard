@@ -33,6 +33,10 @@ Other production dependencies (some are bundled transitively):
   guid-typescript 1.0.9 — author listed as nicolas, ISC according to its npm
     package metadata: https://github.com/NicolasDeveloper/guid-typescript
 
+Windows portable launcher:
+  Built with the Go toolchain; the package includes GO-LICENSE.txt,
+  GO-PATENTS.txt, and the launcher source in SOURCE.zip. https://go.dev/
+
 Build dependency:
   fflate 0.8.4 — Arjun Barrett, MIT; FFLATE-MIT.txt.
 

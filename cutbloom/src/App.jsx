@@ -8,6 +8,7 @@ import { clamp, formatDimensions, historyLimit, outputFilename, progressLabel, v
 
 const SAMPLE_SOURCE = `${import.meta.env.BASE_URL}sample-photo.png`;
 const SAMPLE_MASK = `${import.meta.env.BASE_URL}sample-cutout.png`;
+const WINDOWS_BUNDLE = document.querySelector('meta[name="cutbloom-windows-bundle"]')?.content === 'true';
 const COLORS = [
   { value: 'transparent', label: 'Transparent' },
   { value: '#ffffff', label: 'White' },
@@ -458,7 +459,7 @@ export default function App() {
           <div className="panel-divider" />
           <div className="section-heading"><span className="step-number">02</span><span>REMOVE BACKGROUND</span></div>
           <button className="remove-button" type="button" onClick={runAgain} disabled={!documentInfo || busy}><WandSparkles size={17} /> Remove background <span className="button-sparkle" aria-hidden="true">✦</span></button>
-          <p className="helper-copy">Your image stays in your browser. First use downloads about 100 MB of AI files.</p>
+          <p className="helper-copy">{WINDOWS_BUNDLE ? 'Your image stays in your browser. The AI model is included in this Windows download.' : 'Your image stays in your browser. First use downloads about 100 MB of AI files.'}</p>
           <div className="panel-divider" />
           <div className="section-heading"><span className="step-number">03</span><span>REFINE YOUR CUTOUT</span></div>
           <div className="tool-switch" role="group" aria-label="Refine tool">
@@ -512,7 +513,7 @@ export default function App() {
           <button className="learn-link" type="button" onClick={() => setHelpOpen(true)}>How CutBloom works <ArrowLeft size={14} /></button>
         </aside>
       </main>
-      {helpOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpDialogRef} tabIndex={-1} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><IconButton label="Close help" className="close-help" onClick={() => setHelpOpen(false)}><X size={19} /></IconButton><span className="modal-icon"><Sparkles size={22} /></span><div className="eyebrow">A LITTLE HELP</div><h2 id="help-title">A cleaner cut, in a few clicks.</h2><ol><li><strong>Upload a photo.</strong> The background is removed automatically.</li><li><strong>Refine the details.</strong> Paint with Erase or Restore, and use Undo if you need it. On a keyboard, focus the canvas, move with arrow keys, and hold Space to paint.</li><li><strong>Make it yours.</strong> Pick a background and download a full-size PNG.</li></ol><div className="help-callout"><LockKeyhole size={18} /><span>Photos stay in your browser. On first use, the app downloads about 100 MB of AI model files from the same site. Results vary, especially around fine hair or low-contrast edges.</span></div><p>Supports JPG, PNG and WebP up to 20 MB and 12 megapixels. This independent tool uses IS-Net model assets from IMG.LY and ONNX Runtime Web under their respective licenses. <a href={`${import.meta.env.BASE_URL}licenses/NOTICE.txt`} target="_blank" rel="noreferrer">License notices</a> · <a href={`${import.meta.env.BASE_URL}source.zip`} download="cutbloom-source.zip">Download source</a>.</p><button className="download-button" type="button" onClick={() => setHelpOpen(false)}>Got it</button></section></div>}
+      {helpOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpDialogRef} tabIndex={-1} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><IconButton label="Close help" className="close-help" onClick={() => setHelpOpen(false)}><X size={19} /></IconButton><span className="modal-icon"><Sparkles size={22} /></span><div className="eyebrow">A LITTLE HELP</div><h2 id="help-title">A cleaner cut, in a few clicks.</h2><ol><li><strong>Upload a photo.</strong> The background is removed automatically.</li><li><strong>Refine the details.</strong> Paint with Erase or Restore, and use Undo if you need it. On a keyboard, focus the canvas, move with arrow keys, and hold Space to paint.</li><li><strong>Make it yours.</strong> Pick a background and download a full-size PNG.</li></ol><div className="help-callout"><LockKeyhole size={18} /><span>{WINDOWS_BUNDLE ? 'Photos stay in your browser. The AI model files are included in your Windows download.' : 'Photos stay in your browser. On first use, the app downloads about 100 MB of AI model files from the same site.'} Results vary, especially around fine hair or low-contrast edges.</span></div><p>Supports JPG, PNG and WebP up to 20 MB and 12 megapixels. This independent tool uses IS-Net model assets from IMG.LY and ONNX Runtime Web under their respective licenses. <a href={`${import.meta.env.BASE_URL}licenses/NOTICE.txt`} target="_blank" rel="noreferrer">License notices</a> · <a href={`${import.meta.env.BASE_URL}source.zip`} download="cutbloom-source.zip">Download source</a>.</p><button className="download-button" type="button" onClick={() => setHelpOpen(false)}>Got it</button></section></div>}
     </div>
   );
 }

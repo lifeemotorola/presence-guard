@@ -39,7 +39,7 @@ export function clamp(value, min, max) {
 
 export function progressLabel(key, current, total) {
   const fraction = total > 0 ? clamp(current / total, 0, 1) : 0;
-  if (key.startsWith('fetch:/models/')) return { title: 'Downloading the AI model', percent: Math.round(fraction * 78), detail: 'This larger download happens the first time.' };
+  if (key.startsWith('fetch:/models/')) return { title: 'Loading the AI model', percent: Math.round(fraction * 78), detail: 'This can take a moment the first time.' };
   if (key.startsWith('fetch:/onnxruntime-web/')) return { title: 'Preparing the remover', percent: 78 + Math.round(fraction * 12), detail: 'Almost ready to make your cutout.' };
   if (key.startsWith('compute:')) return { title: 'Finding your subject', percent: current ? 99 : 92, detail: 'This runs on your device, not on our server.' };
   return { title: 'Preparing your image', percent: 4, detail: 'Your photo stays on this device.' };
