@@ -158,6 +158,44 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
       await page.getByRole('button', { name: 'Transparent', exact: true }).click();
     });
 
+    await t.test('solid-background designs retain isolated stars and strands, with undoable tolerance', async () => {
+      const png = new PNG({ width: 256, height: 256 });
+      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+        const offset = (y * 256 + x) * 4;
+        let color = [250, 250, 250, 255];
+        if ((x >= 30 && x < 55 && y >= 50 && y < 160) || (x >= 70 && x < 95 && y >= 50 && y < 160)) color = [0, 0, 0, 255];
+        if (x >= 185 && x < 190 && y >= 40 && y < 45) color = [235, 190, 70, 255];
+        if (x >= 170 && x < 175 && y >= 190 && y < 195) color = [235, 225, 210, 255];
+        if (x === 140 && y >= 80 && y < 145) color = [35, 35, 35, 255];
+        png.data.set(color, offset);
+      }
+      await page.locator('input[type=file]').setInputFiles({ name: 'artwork.png', mimeType: 'image/png', buffer: PNG.sync.write(png) });
+      await page.getByText('Background removed. Small design details were kept; check the result and refine if needed.').waitFor({ timeout: 30000 });
+      assert.equal(await alpha(page, 5, 5), 0);
+      assert.equal(await alpha(page, 40, 75), 255, 'black lettering remains');
+      assert.equal(await alpha(page, 187, 42), 255, 'a separate gold star remains');
+      assert.equal(await alpha(page, 140, 100), 255, 'a one-pixel feather strand remains');
+      assert.equal(await alpha(page, 172, 192), 255, 'a pale gold detail remains');
+      let exported = await downloadPng(page);
+      assert.equal(exported.width, 256); assert.equal(exported.height, 256);
+      assert.equal(exported.data[3], 0);
+      assert.equal(exported.data[(42 * 256 + 187) * 4 + 3], 255);
+
+      await page.getByLabel('Removal mode').selectOption('graphic');
+      await page.getByLabel('Background tolerance').fill('40');
+      await page.getByRole('button', { name: 'Remove background', exact: true }).click();
+      await page.getByText('Background removed. Small design details were kept; check the result and refine if needed.').waitFor();
+      assert.equal(await alpha(page, 172, 192), 0, 'higher tolerance can remove a pale detail');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      assert.equal(await alpha(page, 172, 192), 255, 'undo restores the previous mask and colors');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      assert.equal(await alpha(page, 172, 192), 0);
+      page.once('dialog', (dialog) => dialog.accept());
+      await page.getByRole('button', { name: 'Use sample' }).click();
+      await page.getByText('Sample ready. Try the tools or upload your own image.').waitFor();
+      await page.getByLabel('Removal mode').selectOption('auto');
+    });
+
     await t.test('processing is accessible and a failed model download can be retried', async () => {
       let release;
       const gate = new Promise((done) => { release = done; });

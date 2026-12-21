@@ -54,7 +54,7 @@ export async function verifyChecksums(folder) {
 async function verifyModelFiles(folder) {
   const assets = join(folder, 'ai-assets');
   const resources = JSON.parse(await readFile(join(assets, 'resources.json'), 'utf8'));
-  const needed = ['/models/medium', '/onnxruntime-web/ort-wasm.wasm', '/onnxruntime-web/ort-wasm-simd.wasm'];
+  const needed = ['/models/birefnet-lite', '/models/medium', '/onnxruntime-web/ort-wasm.wasm', '/onnxruntime-web/ort-wasm-simd.wasm'];
   for (const key of needed) {
     const entry = resources[key];
     if (!entry || !Array.isArray(entry.chunks) || !entry.chunks.length) throw new Error(`Missing model resource: ${key}`);

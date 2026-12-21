@@ -20,3 +20,5 @@
 .history-row button{color:#6d6875}
 .processing-card p,.processing-card small{color:#6d6875}
 .image-frame canvas:focus-visible{outline:3px solid #6c4eae;outline-offset:-3px}
+/* Removal choices and safe, non-disruptive online update notification. */
+.mode-label{display:block;margin:13px 0 7px;font-size:10px;font-weight:800;color:#5f5969}.mode-select{display:block;width:100%;min-height:38px;padding:8px 10px;border:1px solid #d9d3e4;border-radius:9px;background:#fff;color:#494050;font:600 11px 'DM Sans',sans-serif}.mode-select:focus-visible,.update-banner button:focus-visible{outline:3px solid #6c4eae;outline-offset:2px}.graphic-tolerance{margin-top:12px}.graphic-tolerance small{display:block;margin-top:5px;color:#6d6875;font-size:10px;line-height:1.45}.update-banner{display:flex;justify-content:center;align-items:center;gap:14px;padding:10px 16px;background:#eee8fa;color:#49366e;font-size:11px;line-height:1.45}.update-banner button{flex:none;padding:7px 11px;border-radius:7px;background:#6c4eae;color:#fff;font-size:10px;font-weight:800}@media(max-width:500px){.update-banner{justify-content:space-between;font-size:10px}}

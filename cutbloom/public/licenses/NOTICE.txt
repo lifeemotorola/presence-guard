@@ -15,6 +15,13 @@ The DIS repository's code license is Apache-2.0 (APACHE-2.0.txt). The data
 package's model-license metadata and the upstream code license describe
 different materials; review the upstream terms for your intended use.
 
+Photo detail model: BiRefNet Lite, copyright 2024 ZhengPeng and 2026 Studio
+Ludens V.O.F., MIT (BIREFNET-MIT.txt). The 512×512 FP16 ONNX re-export is
+from https://huggingface.co/studioludens/birefnet-lite-512 at revision
+962e67969ec6acec9c19fab76acee4f5e22e990c and is distributed in the pinned
+icun-pin-birefnet-lite 1.0.0 npm package. Original project:
+https://github.com/ZhengPeng7/BiRefNet
+
 Other production dependencies (some are bundled transitively):
   ONNX Runtime Web and ONNX Runtime Common 1.17.3 — Microsoft Corporation,
     MIT; ONNX-RUNTIME-MIT.txt. The bundled runtime also contains long.js,

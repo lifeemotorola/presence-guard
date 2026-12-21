@@ -3,9 +3,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -14,9 +16,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
+
+const liveEditor = "https://lifeemotorola.github.io/presence-guard/cutbloom-live/"
+const liveMarker = liveEditor + "version.json"
 
 const contentSecurityPolicy = "default-src 'self'; " +
 	"script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; " +
@@ -119,7 +125,47 @@ func openBrowser(address string) error {
 	return exec.Command(filepath.Join(root, "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", address).Start()
 }
 
-func run(noBrowser bool) error {
+// The online URL is fixed in the executable; a response cannot redirect the
+// launcher or select another site. An unavailable or malformed marker simply
+// leaves the user on their included offline copy.
+func liveSiteAvailable(marker string, client *http.Client) bool {
+	copyClient := *client
+	copyClient.Timeout = 6 * time.Second
+	copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	request, err := http.NewRequest(http.MethodGet, marker+"?check="+strconv.FormatInt(time.Now().UnixMilli(), 10), nil)
+	if err != nil {
+		return false
+	}
+	request.Header.Set("Cache-Control", "no-cache")
+	request.Header.Set("Accept", "application/json")
+	response, err := copyClient.Do(request)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return false
+	}
+	var result struct {
+		App     string `json:"app"`
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&result); err != nil || result.App != "cutbloom" || len(result.Version) != 24 {
+		return false
+	}
+	for _, char := range result.Version {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func liveEditorURL(now time.Time) string {
+	return liveEditor + "?updated=" + strconv.FormatInt(now.UnixMilli(), 10)
+}
+
+func run(noBrowser, offline bool) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -134,6 +180,18 @@ func run(noBrowser bool) error {
 		info, err := root.Stat(filepath.FromSlash(name))
 		if err != nil || !info.Mode().IsRegular() {
 			return fmt.Errorf("app files are incomplete (%s). Extract the whole ZIP and try again", name)
+		}
+	}
+	if !noBrowser && !offline {
+		fmt.Println("Checking for the latest CutBloom editor online...")
+		if liveSiteAvailable(liveMarker, http.DefaultClient) {
+			if err := openBrowser(liveEditorURL(time.Now())); err == nil {
+				fmt.Println("Opened the latest online editor. Your images stay on your computer.")
+				return nil
+			}
+			fmt.Println("Could not open the online editor. Starting the included copy instead.")
+		} else {
+			fmt.Println("The online editor is unavailable. Starting the included copy instead.")
 		}
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -171,8 +229,9 @@ func run(noBrowser bool) error {
 
 func main() {
 	noBrowser := flag.Bool("no-browser", false, "start without opening a browser")
+	offline := flag.Bool("offline", false, "use the included offline copy")
 	flag.Parse()
-	if err := run(*noBrowser); err != nil {
+	if err := run(*noBrowser, *offline); err != nil {
 		fmt.Fprintln(os.Stderr, "CutBloom could not start:", err)
 		if !*noBrowser {
 			fmt.Fprintln(os.Stderr, "Press Enter to close this window.")
