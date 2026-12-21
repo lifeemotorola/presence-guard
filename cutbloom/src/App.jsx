@@ -5,6 +5,8 @@ import {
   RotateCcw, ScanFace, Sparkles, Undo2, WandSparkles, X,
 } from 'lucide-react';
 import { clamp, formatDimensions, historyLimit, outputFilename, progressLabel, validateDimensions, validateFile } from './editor-utils.js';
+import { analyzeBackground } from './flat-background.js';
+import { latestPageUrl, watchForUpdates } from './updates.js';
 
 const SAMPLE_SOURCE = `${import.meta.env.BASE_URL}sample-photo.png`;
 const SAMPLE_MASK = `${import.meta.env.BASE_URL}sample-cutout.png`;
@@ -53,6 +55,10 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [tool, setTool] = useState('erase');
   const [brushSize, setBrushSize] = useState(52);
+  const [removalMode, setRemovalMode] = useState('auto');
+  const [graphicTolerance, setGraphicTolerance] = useState(12);
+  const [lastStrategy, setLastStrategy] = useState('');
+  const [updateAvailable, setUpdateAvailable] = useState(false);
   const [softness, setSoftness] = useState(35);
   const [view, setView] = useState('cutout');
   const [background, setBackground] = useState('transparent');
@@ -100,7 +106,7 @@ export default function App() {
     const context = canvas.getContext('2d');
     context.clearRect(0, 0, asset.width, asset.height);
     context.globalCompositeOperation = 'source-over';
-    context.drawImage(asset.original, 0, 0);
+    context.drawImage(viewRef.current === 'original' ? asset.original : asset.source, 0, 0);
     if (viewRef.current === 'cutout') {
       context.globalCompositeOperation = 'destination-in';
       context.drawImage(asset.mask, 0, 0);
@@ -109,6 +115,14 @@ export default function App() {
   }, []);
 
   useEffect(() => { drawPreview(); }, [documentInfo, view, drawPreview]);
+  useEffect(() => {
+    if (!__CUTBLOOM_ONLINE__) return undefined;
+    return watchForUpdates({
+      markerUrl: new URL(`${import.meta.env.BASE_URL}version.json`, window.location.href).href,
+      currentVersion: __CUTBLOOM_BUILD_ID__,
+      onUpdate: () => setUpdateAvailable(true),
+    });
+  }, []);
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return undefined;
@@ -127,8 +141,9 @@ export default function App() {
     if (!asset) return;
     const context = asset.mask.getContext('2d', { willReadFrequently: true });
     const history = historyRef.current;
-    history.undo.push(context.getImageData(0, 0, asset.width, asset.height));
-    const limit = historyLimit(asset.width, asset.height);
+    history.undo.push({ mask: context.getImageData(0, 0, asset.width, asset.height), source: asset.source });
+    // Some history states also retain a corrected-color canvas.
+    const limit = historyLimit(asset.width, asset.height, 24 * 1024 * 1024);
     if (history.undo.length > limit) history.undo.splice(0, history.undo.length - limit);
     history.redo = [];
     syncHistory();
@@ -139,8 +154,10 @@ export default function App() {
     const history = historyRef.current;
     if (!asset || busyRef.current || history.undo.length === 0) return;
     const context = asset.mask.getContext('2d', { willReadFrequently: true });
-    history.redo.push(context.getImageData(0, 0, asset.width, asset.height));
-    context.putImageData(history.undo.pop(), 0, 0);
+    history.redo.push({ mask: context.getImageData(0, 0, asset.width, asset.height), source: asset.source });
+    const previous = history.undo.pop();
+    context.putImageData(previous.mask, 0, 0);
+    asset.source = previous.source;
     setWasEdited(true);
     viewRef.current = 'cutout'; setView('cutout');
     syncHistory(); drawPreview();
@@ -151,8 +168,10 @@ export default function App() {
     const history = historyRef.current;
     if (!asset || busyRef.current || history.redo.length === 0) return;
     const context = asset.mask.getContext('2d', { willReadFrequently: true });
-    history.undo.push(context.getImageData(0, 0, asset.width, asset.height));
-    context.putImageData(history.redo.pop(), 0, 0);
+    history.undo.push({ mask: context.getImageData(0, 0, asset.width, asset.height), source: asset.source });
+    const next = history.redo.pop();
+    context.putImageData(next.mask, 0, 0);
+    asset.source = next.source;
     setWasEdited(true);
     viewRef.current = 'cutout'; setView('cutout');
     syncHistory(); drawPreview();
@@ -208,27 +227,78 @@ export default function App() {
       maskContext.fillStyle = '#fff';
       maskContext.fillRect(0, 0, width, height);
     }
-    return { file, original, mask, baseline: cloneCanvas(mask), width, height, name: file.name || 'image', sample: Boolean(sampleMask), hasCutout: Boolean(sampleMask) };
+    return { file, original, source: original, mask, baseline: cloneCanvas(mask), baselineSource: original, width, height, name: file.name || 'image', sample: Boolean(sampleMask), hasCutout: Boolean(sampleMask) };
+  }
+
+  function inspectBackground(asset) {
+    const scale = Math.min(1, 192 / Math.max(asset.width, asset.height));
+    const width = Math.max(2, Math.round(asset.width * scale));
+    const height = Math.max(2, Math.round(asset.height * scale));
+    const thumbnail = createCanvas(width, height);
+    const context = thumbnail.getContext('2d', { willReadFrequently: true });
+    context.drawImage(asset.original, 0, 0, width, height);
+    return analyzeBackground(context.getImageData(0, 0, width, height).data, width, height);
+  }
+
+  async function removeSolidBackground(asset, backgroundColor, tolerance) {
+    const pixels = asset.original.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, asset.width, asset.height);
+    const worker = new Worker(new URL('./flat-worker.js', import.meta.url), { type: 'module' });
+    try {
+      const result = await new Promise((resolve, reject) => {
+        worker.onmessage = (event) => event.data.error ? reject(new Error(event.data.error)) : resolve(event.data);
+        worker.onerror = () => reject(new Error('The details worker could not finish.'));
+        worker.postMessage({ pixels: pixels.data.buffer, width: asset.width, height: asset.height, background: backgroundColor, tolerance }, [pixels.data.buffer]);
+      });
+      const foreground = createCanvas(asset.width, asset.height);
+      foreground.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(result.foreground), asset.width, asset.height), 0, 0);
+      const mask = createCanvas(asset.width, asset.height);
+      mask.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(result.mask), asset.width, asset.height), 0, 0);
+      return { foreground, mask };
+    } finally { worker.terminate(); }
   }
 
   async function removeBackground(asset, preserveUndo = false) {
-    setProgress({ title: 'Getting the AI ready', percent: 3, detail: 'Your photo stays on this device.' });
-    const { segmentImage } = await import('./ai-remover.js');
-    const mask = await segmentImage(asset.file, {
-      publicPath: new URL(`${import.meta.env.BASE_URL}ai-assets/`, window.location.href).href,
-      onProgress: (key, current, total) => progressRef.current(key, current, total),
-    });
+    setProgress({ title: 'Looking at your image', percent: 3, detail: 'Your photo stays on this device.' });
+    // Let the processing indicator paint before the small analysis step.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const analysis = inspectBackground(asset);
+    const strategy = removalMode === 'auto'
+      ? (analysis.transparent ? 'transparent' : analysis.graphic ? 'graphic' : 'photo')
+      : removalMode;
+    let mask, foreground = asset.original;
+    if (strategy === 'graphic') {
+      setProgress({ title: 'Keeping the little details', percent: 45, detail: 'Removing the solid background at full resolution.' });
+      ({ mask, foreground } = await removeSolidBackground(asset, analysis.background, graphicTolerance));
+    } else if (strategy === 'transparent') {
+      mask = createCanvas(asset.width, asset.height);
+      const context = mask.getContext('2d'); context.fillStyle = '#fff'; context.fillRect(0, 0, asset.width, asset.height);
+    } else {
+      setProgress({ title: 'Getting the AI ready', percent: 3, detail: 'Your photo stays on this device.' });
+      const { segmentImage } = await import('./ai-remover.js');
+      mask = await segmentImage(asset.file, {
+        publicPath: new URL(`${import.meta.env.BASE_URL}ai-assets/`, window.location.href).href,
+        kind: strategy,
+        onProgress: (key, current, total) => progressRef.current(key, current, total),
+      });
+    }
     if (assetRef.current !== asset) return;
     if (preserveUndo) saveUndo();
     const context = asset.mask.getContext('2d', { willReadFrequently: true });
     context.clearRect(0, 0, asset.width, asset.height);
     context.drawImage(mask, 0, 0, asset.width, asset.height);
+    asset.source = foreground;
     asset.baseline = cloneCanvas(asset.mask);
+    asset.baselineSource = foreground;
     asset.hasCutout = true;
     setDocumentInfo({ name: asset.name, width: asset.width, height: asset.height, sample: asset.sample, hasCutout: true });
     setWasEdited(false);
+    setLastStrategy(strategy);
     viewRef.current = 'cutout'; setView('cutout');
-    setNotice('Background removed. Fine-tune the edges if you like.');
+    setNotice(strategy === 'transparent'
+      ? 'This image already has a transparent background. You can refine it or choose another removal mode.'
+      : strategy === 'graphic'
+        ? 'Background removed. Small design details were kept; check the result and refine if needed.'
+        : 'Background removed. Fine-tune the edges if you like.');
     drawPreview();
   }
 
@@ -245,12 +315,12 @@ export default function App() {
       keyboardBrushRef.current = { point: null, painting: null };
       setKeyboardPosition('');
       historyRef.current = { undo: [], redo: [] }; syncHistory();
-      setWasEdited(false); setZoom(100); setBackground('transparent');
+      setWasEdited(false); setZoom(100); setBackground('transparent'); setLastStrategy('');
       viewRef.current = 'cutout'; setView('cutout');
       setDocumentInfo({ name: asset.name, width: asset.width, height: asset.height, sample: asset.sample, hasCutout: asset.hasCutout });
       if (!sampleMask) {
         try { await removeBackground(asset); }
-        catch { setError('Automatic removal could not finish. Check your connection, then select Remove background to retry, or erase by hand.'); }
+        catch { setError('Automatic removal could not finish. Check your connection, then select Remove background to retry, or choose Photo · classic AI and try again. You can also erase by hand.'); }
       } else setNotice('Sample ready. Try the tools or upload your own image.');
     } catch (failure) {
       const message = failure?.message || '';
@@ -276,7 +346,7 @@ export default function App() {
     if (editRef.current && !window.confirm('Run automatic removal again? Your brush edits will be replaced, but you can undo the change.')) return;
     setWorking(true); setError(''); setNotice('');
     try { await removeBackground(asset, true); }
-    catch { setError('Automatic removal could not finish. Check your connection and try again, or reload the page.'); }
+    catch { setError('Automatic removal could not finish. Check your connection, try Photo · classic AI, or reload the page.'); }
     finally { setWorking(false); }
   }
 
@@ -287,6 +357,7 @@ export default function App() {
     const context = asset.mask.getContext('2d', { willReadFrequently: true });
     context.clearRect(0, 0, asset.width, asset.height);
     context.drawImage(asset.baseline, 0, 0);
+    asset.source = asset.baselineSource;
     setWasEdited(false);
     viewRef.current = 'cutout'; setView('cutout');
     drawPreview(); setNotice('Back to the last automatic cutout.');
@@ -416,7 +487,7 @@ export default function App() {
     if (!asset || busyRef.current) return;
     const output = createCanvas(asset.width, asset.height);
     const context = output.getContext('2d');
-    context.drawImage(asset.original, 0, 0);
+    context.drawImage(asset.source, 0, 0);
     context.globalCompositeOperation = 'destination-in';
     context.drawImage(asset.mask, 0, 0);
     context.globalCompositeOperation = 'destination-over';
@@ -430,6 +501,11 @@ export default function App() {
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
       setNotice('Your PNG is ready. Nice work!');
     }, 'image/png');
+  }
+
+  function openLatestVersion() {
+    if (assetRef.current && !window.confirm('Open the update? Download your PNG first, or your current work will be lost.')) return;
+    window.location.assign(latestPageUrl(window.location.href));
   }
 
   function onDrop(event) {
@@ -447,6 +523,8 @@ export default function App() {
         <div className="topbar-actions"><span className="privacy-pill"><LockKeyhole size={13} /> Private by design</span><button className="top-upload" type="button" onClick={() => fileRef.current?.click()} disabled={busy}><ImagePlus size={16} /> Upload</button><IconButton label="Help and privacy" onClick={() => setHelpOpen(true)}><CircleHelp size={19} /></IconButton><button className="top-download" type="button" onClick={download} disabled={!documentInfo || busy}><ArrowDownToLine size={16} /> Export PNG</button></div>
       </header>
 
+      {updateAvailable && <div className="update-banner" role="status"><span>A new CutBloom update is ready. Download your PNG before updating.</span><button type="button" onClick={openLatestVersion}>Open update</button></div>}
+
       <main className="workspace">
         <aside className="sidebar tools-panel" aria-label="Editing tools">
           <div className="intro"><div className="eyebrow"><span className="eyebrow-dot" /> THE CUTOUT STUDIO</div><h1>Make room<br />{' '}for the magic<span>.</span></h1><p>Remove the background, keep the good stuff.</p></div>
@@ -458,8 +536,16 @@ export default function App() {
           <div className="upload-meta"><span>JPG, PNG, WEBP · up to 20 MB</span><button type="button" onClick={() => void openSample()} disabled={busy}>Use sample</button></div>
           <div className="panel-divider" />
           <div className="section-heading"><span className="step-number">02</span><span>REMOVE BACKGROUND</span></div>
+          <label className="mode-label" htmlFor="removal-mode">Removal mode</label>
+          <select id="removal-mode" className="mode-select" value={removalMode} onChange={(event) => setRemovalMode(event.target.value)} disabled={busy}>
+            <option value="auto">Smart auto · recommended</option>
+            <option value="photo">Photo · detail AI</option>
+            <option value="graphic">Logo &amp; text · keep details</option>
+            <option value="classic">Photo · classic AI</option>
+          </select>
+          {removalMode === 'graphic' && <div className="slider-group graphic-tolerance"><label htmlFor="graphic-tolerance">Background tolerance <span>{graphicTolerance}</span></label><input id="graphic-tolerance" type="range" min="0" max="40" value={graphicTolerance} onChange={(event) => setGraphicTolerance(Number(event.target.value))} disabled={busy} /><small>Best for solid backgrounds. Run removal again after changing this.</small></div>}
           <button className="remove-button" type="button" onClick={runAgain} disabled={!documentInfo || busy}><WandSparkles size={17} /> Remove background <span className="button-sparkle" aria-hidden="true">✦</span></button>
-          <p className="helper-copy">{WINDOWS_BUNDLE ? 'Your image stays in your browser. The AI model is included in this Windows download.' : 'Your image stays in your browser. First use downloads about 100 MB of AI files.'}</p>
+          <p className="helper-copy">{WINDOWS_BUNDLE ? 'Your image stays in your browser. The AI model is included in this Windows download.' : 'Your image stays in your browser. Photo AI downloads about 110 MB of files on first use.'}{lastStrategy === 'graphic' ? ' Last used: logo & text.' : lastStrategy === 'photo' ? ' Last used: detail AI.' : lastStrategy === 'classic' ? ' Last used: classic AI.' : ''}</p>
           <div className="panel-divider" />
           <div className="section-heading"><span className="step-number">03</span><span>REFINE YOUR CUTOUT</span></div>
           <div className="tool-switch" role="group" aria-label="Refine tool">
@@ -513,7 +599,7 @@ export default function App() {
           <button className="learn-link" type="button" onClick={() => setHelpOpen(true)}>How CutBloom works <ArrowLeft size={14} /></button>
         </aside>
       </main>
-      {helpOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpDialogRef} tabIndex={-1} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><IconButton label="Close help" className="close-help" onClick={() => setHelpOpen(false)}><X size={19} /></IconButton><span className="modal-icon"><Sparkles size={22} /></span><div className="eyebrow">A LITTLE HELP</div><h2 id="help-title">A cleaner cut, in a few clicks.</h2><ol><li><strong>Upload a photo.</strong> The background is removed automatically.</li><li><strong>Refine the details.</strong> Paint with Erase or Restore, and use Undo if you need it. On a keyboard, focus the canvas, move with arrow keys, and hold Space to paint.</li><li><strong>Make it yours.</strong> Pick a background and download a full-size PNG.</li></ol><div className="help-callout"><LockKeyhole size={18} /><span>{WINDOWS_BUNDLE ? 'Photos stay in your browser. The AI model files are included in your Windows download.' : 'Photos stay in your browser. On first use, the app downloads about 100 MB of AI model files from the same site.'} Results vary, especially around fine hair or low-contrast edges.</span></div><p>Supports JPG, PNG and WebP up to 20 MB and 12 megapixels. This independent tool uses IS-Net model assets from IMG.LY and ONNX Runtime Web under their respective licenses. <a href={`${import.meta.env.BASE_URL}licenses/NOTICE.txt`} target="_blank" rel="noreferrer">License notices</a> · <a href={`${import.meta.env.BASE_URL}source.zip`} download="cutbloom-source.zip">Download source</a>.</p><button className="download-button" type="button" onClick={() => setHelpOpen(false)}>Got it</button></section></div>}
+      {helpOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpDialogRef} tabIndex={-1} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><IconButton label="Close help" className="close-help" onClick={() => setHelpOpen(false)}><X size={19} /></IconButton><span className="modal-icon"><Sparkles size={22} /></span><div className="eyebrow">A LITTLE HELP</div><h2 id="help-title">A cleaner cut, in a few clicks.</h2><ol><li><strong>Upload a photo.</strong> The background is removed automatically.</li><li><strong>Refine the details.</strong> Paint with Erase or Restore, and use Undo if you need it. On a keyboard, focus the canvas, move with arrow keys, and hold Space to paint.</li><li><strong>Make it yours.</strong> Pick a background and download a full-size PNG.</li></ol><div className="help-callout"><LockKeyhole size={18} /><span>{WINDOWS_BUNDLE ? 'Photos stay in your browser. AI model files are included in your Windows download.' : __CUTBLOOM_ONLINE__ ? 'Photos stay in your browser. Photo AI files are downloaded from unpkg.com (which can see your network address); they are checked for integrity.' : 'Photos stay in your browser. Photo AI files are downloaded from the same site on first use.'} Smart auto chooses a mode; choose Logo &amp; text for solid backgrounds, or Photo for other images. Results vary, especially for white-on-white details.</span></div><p>Supports JPG, PNG and WebP up to 20 MB and 12 megapixels. This independent tool uses BiRefNet Lite, IS-Net model assets from IMG.LY, and ONNX Runtime Web under their respective licenses. <a href={`${import.meta.env.BASE_URL}licenses/NOTICE.txt`} target="_blank" rel="noreferrer">License notices</a> · <a href={`${import.meta.env.BASE_URL}source.zip`} download="cutbloom-source.zip">Download source</a>.</p><button className="download-button" type="button" onClick={() => setHelpOpen(false)}>Got it</button></section></div>}
     </div>
   );
 }

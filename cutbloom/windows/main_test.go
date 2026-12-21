@@ -1,11 +1,13 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAssetHandlerRestrictsFilesAndMethods(t *testing.T) {
@@ -85,5 +87,48 @@ func TestSafeAssetNames(t *testing.T) {
 		if _, ok := safeAssetName(name); ok {
 			t.Errorf("expected rejected asset %q", name)
 		}
+	}
+}
+
+func TestLiveSiteAvailable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Query().Get("check") == "" {
+			t.Error("version check must be a cache-busting GET")
+		}
+		switch r.URL.Path {
+		case "/valid":
+			_, _ = w.Write([]byte(`{"app":"cutbloom","version":"0123456789abcdef01234567"}`))
+		case "/wrong-app":
+			_, _ = w.Write([]byte(`{"app":"other","version":"0123456789abcdef01234567"}`))
+		case "/bad-version":
+			_, _ = w.Write([]byte(`{"app":"cutbloom","version":"NOT-A-VALID-VERSION-0000"}`))
+		case "/redirect":
+			http.Redirect(w, r, "/valid", http.StatusFound)
+		case "/large":
+			_, _ = w.Write([]byte(strings.Repeat(" ", 4096) + `{"app":"cutbloom","version":"0123456789abcdef01234567"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"/valid", true}, {"/wrong-app", false}, {"/bad-version", false},
+		{"/redirect", false}, {"/large", false}, {"/missing", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			if got := liveSiteAvailable(server.URL+tc.path, server.Client()); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLiveEditorURL(t *testing.T) {
+	const want = "https://lifeemotorola.github.io/presence-guard/cutbloom-live/?updated=123"
+	if got := liveEditorURL(time.UnixMilli(123)); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

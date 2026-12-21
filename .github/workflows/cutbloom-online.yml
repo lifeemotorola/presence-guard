@@ -1,0 +1,51 @@
+name: CutBloom online
+
+on:
+  push:
+    paths:
+      - 'cutbloom/**'
+      - 'cutbloom-live/**'
+      - '.github/workflows/cutbloom-online.yml'
+  pull_request:
+    paths:
+      - 'cutbloom/**'
+      - 'cutbloom-live/**'
+      - '.github/workflows/cutbloom-online.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'cutbloom-online-${{ github.ref }}'
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Verify online editor and detail-preserving removal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: cutbloom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: cutbloom/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Test editor and real AI inference
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:browser
+      - name: Check that the published snapshot matches the source
+        run: npm run check:online
+      - name: Test the actual CDN, integrity checks, privacy, and live updates
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          CUTBLOOM_TEST_LIVE_CDN=1 CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:online
