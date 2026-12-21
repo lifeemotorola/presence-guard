@@ -9,7 +9,7 @@ For a read-only, scene-aware performance diary, see **[SceneTrace for OBS](scene
 For the floating Windows typing-speed meter, see **[TypeBloom](typebloom/README.md)**. It starts paused, counts keys locally and does not save typed text; pause before sensitive input because password fields are not detected.
 
 For the early offline 3D scene editor, see **[Forma Studio](forma-studio/README.md)**. It is not Blender feature parity and does not yet include AI.
-For the browser-based background remover, **[open CutBloom online](cutbloom-live/)** or read the **[CutBloom guide](cutbloom/README.md)**. Photo removal downloads a model that runs on your device.
+For the browser-based background remover **CutBloom by Emmanuel suah**, **[open it online](cutbloom-live/)** or read the **[CutBloom guide](cutbloom/README.md)**. Photo removal downloads a model that runs on your device.
 Each guide covers its own requirements, precautions, and setup steps.
 
 An OBS Studio plugin that keeps the stream looking alive while you are not:

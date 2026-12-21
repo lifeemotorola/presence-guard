@@ -85,12 +85,22 @@ test('the online editor verifies model files, protects photos, and offers update
   try {
     await page.goto(url, { waitUntil: 'networkidle' });
     await page.getByText('Sample ready. Try the tools or upload your own image.').waitFor();
+    assert.ok(await page.getByText('by Emmanuel suah', { exact: true }).isVisible());
     await page.getByLabel('Removal mode').selectOption('photo');
-    await page.locator('input[type=file]').setInputFiles(join(root, 'public', 'sample-photo.png'));
+    await page.getByLabel('Choose an image', { exact: true }).setInputFiles(join(root, 'public', 'sample-photo.png'));
     await page.getByRole('alert').waitFor({ timeout: 120000 });
     assert.match(await page.getByRole('alert').innerText(), /could not finish/i, 'a changed model part must be rejected');
     await page.getByRole('button', { name: 'Remove background', exact: true }).click();
     await page.getByText('Background removed. Fine-tune the edges if you like.').waitFor({ timeout: 240000 });
+    const background = new PNG({ width: 8, height: 8 });
+    for (let index = 0; index < background.data.length; index += 4) background.data.set([20, 100, 180, 255], index);
+    await page.getByLabel('Choose a background image', { exact: true }).setInputFiles({ name: 'background.png', mimeType: 'image/png', buffer: PNG.sync.write(background) });
+    await page.getByText('Background image added. It stays on this device.').waitFor();
+    assert.ok(await page.locator('.background-preview').isVisible());
+    const [backgroundDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download PNG' }).click()]);
+    const withBackground = PNG.sync.read(await readFile(await backgroundDownload.path()));
+    assert.deepEqual([...withBackground.data.subarray(0, 4)], [20, 100, 180, 255]);
+    await page.getByRole('button', { name: 'Transparent', exact: true }).click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download PNG' }).click()]);
     const png = PNG.sync.read(await readFile(await download.path()));
     assert.equal(png.width, 1024); assert.equal(png.height, 1024); assert.equal(png.data[3], 0);

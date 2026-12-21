@@ -5,6 +5,7 @@ import {
   RotateCcw, ScanFace, Sparkles, Undo2, WandSparkles, X,
 } from 'lucide-react';
 import { clamp, formatDimensions, historyLimit, outputFilename, progressLabel, validateDimensions, validateFile } from './editor-utils.js';
+import { coverRectangle, findVisibleBounds, scaledDimensions } from './export-utils.js';
 import { analyzeBackground } from './flat-background.js';
 import { latestPageUrl, watchForUpdates } from './updates.js';
 
@@ -63,6 +64,11 @@ export default function App() {
   const [view, setView] = useState('cutout');
   const [background, setBackground] = useState('transparent');
   const [customColor, setCustomColor] = useState('#ead7c8');
+  const [backgroundPhoto, setBackgroundPhoto] = useState(null);
+  const [backgroundLoading, setBackgroundLoading] = useState(false);
+  const [trimExport, setTrimExport] = useState(false);
+  const [trimPadding, setTrimPadding] = useState(16);
+  const [exportSize, setExportSize] = useState(100);
   const [zoom, setZoom] = useState(100);
   const [dragging, setDragging] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -75,6 +81,8 @@ export default function App() {
   const helpDialogRef = useRef(null);
   const cursorRef = useRef(null);
   const fileRef = useRef(null);
+  const backgroundFileRef = useRef(null);
+  const backgroundLoadRef = useRef(0);
   const busyRef = useRef(false);
   const editRef = useRef(false);
   const strokeRef = useRef(null);
@@ -115,6 +123,9 @@ export default function App() {
   }, []);
 
   useEffect(() => { drawPreview(); }, [documentInfo, view, drawPreview]);
+  // Revoke local image URLs on replacement/unmount, and ignore late decodes.
+  useEffect(() => () => { if (backgroundPhoto?.url) URL.revokeObjectURL(backgroundPhoto.url); }, [backgroundPhoto]);
+  useEffect(() => () => { backgroundLoadRef.current += 1; }, []);
   useEffect(() => {
     if (!__CUTBLOOM_ONLINE__) return undefined;
     return watchForUpdates({
@@ -340,6 +351,30 @@ export default function App() {
 
   useEffect(() => { void openSample(); }, []); // The bundled sample requires no model download.
 
+  async function openBackground(file) {
+    const request = ++backgroundLoadRef.current;
+    const validation = validateFile(file);
+    if (validation) { setBackgroundLoading(false); setError(validation); return; }
+    setBackgroundLoading(true); setError('');
+    try {
+      const image = await imageFromBlob(file);
+      const dimensionError = validateDimensions(image.naturalWidth, image.naturalHeight);
+      if (dimensionError) throw new Error(dimensionError);
+      if (request !== backgroundLoadRef.current) return;
+      const url = URL.createObjectURL(file);
+      setBackgroundPhoto({ image, url, name: file.name || 'Your background' });
+      setBackground('image');
+      setNotice('Background image added. It stays on this device.');
+    } catch (failure) {
+      if (request === backgroundLoadRef.current) {
+        setError(failure?.message?.includes('megapixels') || failure?.message?.includes('dimensions')
+          ? failure.message : 'We could not open that background. Try a smaller JPG, PNG, or WebP.');
+      }
+    } finally {
+      if (request === backgroundLoadRef.current) setBackgroundLoading(false);
+    }
+  }
+
   async function runAgain() {
     const asset = assetRef.current;
     if (!asset || busyRef.current) return;
@@ -485,22 +520,46 @@ export default function App() {
   function download() {
     const asset = assetRef.current;
     if (!asset || busyRef.current) return;
-    const output = createCanvas(asset.width, asset.height);
-    const context = output.getContext('2d');
-    context.drawImage(asset.source, 0, 0);
-    context.globalCompositeOperation = 'destination-in';
-    context.drawImage(asset.mask, 0, 0);
-    context.globalCompositeOperation = 'destination-over';
-    if (background !== 'transparent') { context.fillStyle = background; context.fillRect(0, 0, asset.width, asset.height); }
-    context.globalCompositeOperation = 'source-over';
-    output.toBlob((blob) => {
-      if (!blob) { setError('Could not create the PNG. Try a smaller image.'); return; }
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url; anchor.download = outputFilename(asset.name); anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setNotice('Your PNG is ready. Nice work!');
-    }, 'image/png');
+    setError('');
+    try {
+      const output = createCanvas(asset.width, asset.height);
+      const context = output.getContext('2d', { willReadFrequently: trimExport });
+      if (!context) throw new Error('Canvas unavailable');
+      context.drawImage(asset.source, 0, 0);
+      context.globalCompositeOperation = 'destination-in';
+      context.drawImage(asset.mask, 0, 0);
+      // Measure before adding a background, so a color or photo cannot prevent trimming.
+      const visible = trimExport ? findVisibleBounds(context, asset.width, asset.height, trimPadding) : null;
+      const bounds = visible || { x: 0, y: 0, width: asset.width, height: asset.height };
+      context.globalCompositeOperation = 'destination-over';
+      if (background === 'image' && backgroundPhoto) {
+        const image = backgroundPhoto.image;
+        const fit = coverRectangle(image.naturalWidth, image.naturalHeight, asset.width, asset.height);
+        context.drawImage(image, fit.x, fit.y, fit.width, fit.height);
+      } else if (background !== 'transparent' && background !== 'image') {
+        context.fillStyle = background; context.fillRect(0, 0, asset.width, asset.height);
+      }
+      context.globalCompositeOperation = 'source-over';
+      const size = scaledDimensions(bounds.width, bounds.height, exportSize);
+      let finalCanvas = output;
+      if (bounds.x || bounds.y || bounds.width !== asset.width || bounds.height !== asset.height || exportSize !== 100) {
+        finalCanvas = createCanvas(size.width, size.height);
+        const finalContext = finalCanvas.getContext('2d');
+        if (!finalContext) throw new Error('Canvas unavailable');
+        finalContext.imageSmoothingQuality = 'high';
+        finalContext.drawImage(output, bounds.x, bounds.y, bounds.width, bounds.height, 0, 0, size.width, size.height);
+      }
+      finalCanvas.toBlob((blob) => {
+        if (!blob) { setError('Could not create the PNG. Try a smaller image.'); return; }
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url; anchor.download = outputFilename(asset.name); anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+        setNotice(trimExport && !visible ? 'Your cutout is empty, so the full canvas was exported.' : 'Your PNG is ready. Nice work!');
+      }, 'image/png');
+    } catch {
+      setError('Could not create the PNG. Try a smaller image.');
+    }
   }
 
   function openLatestVersion() {
@@ -518,7 +577,7 @@ export default function App() {
   return (
     <div className={`app-shell ${dragging ? 'is-dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); if (!busyRef.current) setDragging(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }} onDrop={onDrop}>
       <header className="topbar">
-        <div className="brand" aria-label="CutBloom home"><span className="brand-mark"><Sparkles size={19} strokeWidth={2.2} /></span><span>cut<span className="brand-accent">bloom</span><small>STUDIO</small></span></div>
+        <div className="brand" aria-label="CutBloom studio, by Emmanuel suah"><span className="brand-mark"><Sparkles size={19} strokeWidth={2.2} /></span><span className="brand-wordmark"><span>cut<span className="brand-accent">bloom</span><small>STUDIO</small></span><span className="brand-byline">by Emmanuel suah</span></span></div>
         <div className="topbar-center"><span className="workspace-dot" /> Background remover <span className="topbar-separator">/</span> <span className="muted">Editor</span></div>
         <div className="topbar-actions"><span className="privacy-pill"><LockKeyhole size={13} /> Private by design</span><button className="top-upload" type="button" onClick={() => fileRef.current?.click()} disabled={busy}><ImagePlus size={16} /> Upload</button><IconButton label="Help and privacy" onClick={() => setHelpOpen(true)}><CircleHelp size={19} /></IconButton><button className="top-download" type="button" onClick={download} disabled={!documentInfo || busy}><ArrowDownToLine size={16} /> Export PNG</button></div>
       </header>
@@ -567,7 +626,8 @@ export default function App() {
               <div className="view-switch" role="group" aria-label="Image view"><button type="button" className={view === 'original' ? 'active' : ''} aria-pressed={view === 'original'} onClick={() => setView('original')} disabled={!documentInfo || busy}>Original</button><button type="button" className={view === 'cutout' ? 'active' : ''} aria-pressed={view === 'cutout'} onClick={() => setView('cutout')} disabled={!documentInfo || busy}>Cutout</button></div></div>
             <div ref={stageRef} className={`stage ${dragging ? 'drag-over' : ''}`}>
               <div className="stage-scroll"><div className="stage-center">
-                {documentInfo ? <div className={`image-frame ${background === 'transparent' ? 'checkerboard' : ''}`} style={{ width: `${Math.max(1, Math.min(520, stageSize.width - 40, (stageSize.height - 40) * documentInfo.width / documentInfo.height) * zoom / 100)}px`, backgroundColor: background === 'transparent' ? '#fff' : background }}>
+                {documentInfo ? <div className={`image-frame ${background === 'transparent' || background === 'image' ? 'checkerboard' : ''}`} style={{ width: `${Math.max(1, Math.min(520, stageSize.width - 40, (stageSize.height - 40) * documentInfo.width / documentInfo.height) * zoom / 100)}px`, backgroundColor: background === 'transparent' || background === 'image' ? '#fff' : background }}>
+                  {background === 'image' && backgroundPhoto && <img className="background-preview" src={backgroundPhoto.url} alt="" aria-hidden="true" draggable="false" />}
                   <canvas ref={canvasRef} role="application" tabIndex={view === 'cutout' && !busy ? 0 : -1} aria-describedby="keyboard-brush-help" aria-label={`${view === 'original' ? 'Original image' : 'Editable cutout'}. ${tool === 'erase' ? 'Erase' : 'Restore'} brush selected.`} onFocus={showKeyboardCursor} onBlur={() => { keyboardBrushRef.current.painting = null; if (cursorRef.current) cursorRef.current.style.display = 'none'; }} onKeyDown={keyboardPaint} onKeyUp={(event) => { if (keyboardBrushRef.current.painting === event.key) keyboardBrushRef.current.painting = null; }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onPointerLeave={() => { if (cursorRef.current) cursorRef.current.style.display = 'none'; }} style={{ cursor: view === 'cutout' && !busy ? 'none' : 'default' }} />
                   <span ref={cursorRef} className="brush-cursor" aria-hidden="true" />
                 </div> : <div className="empty-stage"><span><ImagePlus size={30} /></span><strong>Your canvas is waiting</strong><p>Upload a photo or try our sample.</p></div>}
@@ -584,22 +644,36 @@ export default function App() {
         <aside className="sidebar output-panel" aria-label="Background and export">
           <div className="output-top"><div className="output-icon"><Sparkles size={18} /></div><span>THE FINISHING TOUCH</span></div><h2>Make it yours.</h2><p className="output-intro">A clean cutout is just the beginning.</p>
           <div className="panel-divider" />
-          <div className="output-label">BACKGROUND <span>PREVIEW & EXPORT</span></div><p className="output-description">Choose a color, or keep it transparent.</p>
+          <div className="output-label">BACKGROUND <span>PREVIEW & EXPORT</span></div><p className="output-description">Choose a color or image, or keep it transparent.</p>
           <div className="swatch-grid" role="group" aria-label="Background color">
             {COLORS.map((color) => <button key={color.value} type="button" className={`swatch ${color.value === 'transparent' ? 'checkerboard' : ''} ${background === color.value ? 'active' : ''}`} style={{ backgroundColor: color.value === 'transparent' ? '#fff' : color.value }} aria-label={color.label} aria-pressed={background === color.value} title={color.label} onClick={() => setBackground(color.value)}>{background === color.value && <Check size={15} color={color.value === '#20212c' ? '#fff' : '#352a52'} />}</button>)}
-            <label className={`swatch custom-swatch ${!COLORS.some((color) => color.value === background) ? 'active' : ''}`} title="Choose a custom color"><input type="color" aria-label="Choose a custom background color" value={customColor} onChange={(event) => { setCustomColor(event.target.value); setBackground(event.target.value); }} /><Plus size={16} /></label>
+            <label className={`swatch custom-swatch ${background !== 'image' && !COLORS.some((color) => color.value === background) ? 'active' : ''}`} title="Choose a custom color"><input type="color" aria-label="Choose a custom background color" value={customColor} onChange={(event) => { setCustomColor(event.target.value); setBackground(event.target.value); }} /><Plus size={16} /></label>
           </div>
-          <div className="background-caption"><span className="tiny-swatch" style={{ backgroundColor: background === 'transparent' ? '#fff' : background }} />{background === 'transparent' ? 'Transparent background' : 'Color background'}</div>
+          <div className="background-caption"><span className="tiny-swatch" style={{ backgroundColor: background === 'transparent' || background === 'image' ? '#fff' : background }} />{background === 'transparent' ? 'Transparent background' : background === 'image' ? 'Image background' : 'Color background'}</div>
+          <div className="background-photo-picker">
+            <input ref={backgroundFileRef} type="file" accept="image/jpeg,image/png,image/webp" className="visually-hidden" aria-label="Choose a background image" disabled={busy || backgroundLoading} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void openBackground(file); }} />
+            <button type="button" className="background-photo-button" onClick={() => backgroundFileRef.current?.click()} disabled={busy || backgroundLoading}><ImagePlus size={15} /> {backgroundLoading ? 'Opening image…' : backgroundPhoto ? 'Replace background image' : 'Upload background image'}</button>
+            {backgroundPhoto && <div className="background-photo-actions"><button type="button" className="use-background-button" aria-label="Use background image" onClick={() => setBackground('image')} aria-pressed={background === 'image'} disabled={busy || backgroundLoading}>Use image</button><button type="button" className="clear-background-button" aria-label="Clear background image" onClick={() => { setBackgroundPhoto(null); if (background === 'image') setBackground('transparent'); setNotice('Background image cleared.'); }} disabled={busy || backgroundLoading}>Clear</button></div>}
+            <p>{backgroundPhoto ? backgroundPhoto.name : 'JPG, PNG or WebP · stays on your device'}</p>
+          </div>
           <div className="panel-divider" />
           <div className="output-label">READY TO DOWNLOAD</div>
-          <div className="format-card"><span className="format-icon">PNG</span><span><strong>PNG image</strong><small>{background === 'transparent' ? 'Transparent · original size' : 'Color background · original size'}</small></span><Check size={16} /></div>
+          <div className="export-options">
+            <label htmlFor="export-size">Export size</label>
+            <select id="export-size" className="mode-select" value={exportSize} onChange={(event) => setExportSize(Number(event.target.value))} disabled={busy}>
+              <option value="100">Original size · 100%</option><option value="50">Half size · 50%</option><option value="25">Quarter size · 25%</option>
+            </select>
+            <label className="trim-toggle" htmlFor="trim-export"><input id="trim-export" type="checkbox" aria-label="Trim empty edges" checked={trimExport} onChange={(event) => setTrimExport(event.target.checked)} disabled={busy} /><span><strong>Trim empty edges</strong><small>Keep all visible details.</small></span></label>
+            {trimExport && <div className="slider-group compact trim-padding"><label htmlFor="trim-padding">Trim padding <span>{trimPadding} px</span></label><input id="trim-padding" type="range" aria-label="Trim padding" min="0" max="100" value={trimPadding} onChange={(event) => setTrimPadding(Number(event.target.value))} disabled={busy} /><small>Padding stays within the original image.</small></div>}
+          </div>
+          <div className="format-card"><span className="format-icon">PNG</span><span><strong>PNG image</strong><small>{background === 'transparent' ? 'Transparent' : background === 'image' ? 'Image background' : 'Color background'} · {trimExport ? 'trimmed' : 'full frame'} · {exportSize}%</small></span><Check size={16} /></div>
           <button className="download-button" type="button" onClick={download} disabled={!documentInfo || busy}><ArrowDownToLine size={17} /> Download PNG</button>
-          <p className="download-hint">Your image, ready for wherever it goes next.</p>
+          <p className="download-hint">{exportSize < 100 ? 'Smaller sizes can soften tiny details.' : 'Your image, ready for wherever it goes next.'}</p>
           <div className="privacy-card"><span><LockKeyhole size={17} /></span><div><strong>Just between us.</strong><p>Your photos stay on your device. No account or upload needed.</p></div></div>
           <button className="learn-link" type="button" onClick={() => setHelpOpen(true)}>How CutBloom works <ArrowLeft size={14} /></button>
         </aside>
       </main>
-      {helpOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpDialogRef} tabIndex={-1} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><IconButton label="Close help" className="close-help" onClick={() => setHelpOpen(false)}><X size={19} /></IconButton><span className="modal-icon"><Sparkles size={22} /></span><div className="eyebrow">A LITTLE HELP</div><h2 id="help-title">A cleaner cut, in a few clicks.</h2><ol><li><strong>Upload a photo.</strong> The background is removed automatically.</li><li><strong>Refine the details.</strong> Paint with Erase or Restore, and use Undo if you need it. On a keyboard, focus the canvas, move with arrow keys, and hold Space to paint.</li><li><strong>Make it yours.</strong> Pick a background and download a full-size PNG.</li></ol><div className="help-callout"><LockKeyhole size={18} /><span>{WINDOWS_BUNDLE ? 'Photos stay in your browser. AI model files are included in your Windows download.' : __CUTBLOOM_ONLINE__ ? 'Photos stay in your browser. Photo AI files are downloaded from unpkg.com (which can see your network address); they are checked for integrity.' : 'Photos stay in your browser. Photo AI files are downloaded from the same site on first use.'} Smart auto chooses a mode; choose Logo &amp; text for solid backgrounds, or Photo for other images. Results vary, especially for white-on-white details.</span></div><p>Supports JPG, PNG and WebP up to 20 MB and 12 megapixels. This independent tool uses BiRefNet Lite, IS-Net model assets from IMG.LY, and ONNX Runtime Web under their respective licenses. <a href={`${import.meta.env.BASE_URL}licenses/NOTICE.txt`} target="_blank" rel="noreferrer">License notices</a> · <a href={`${import.meta.env.BASE_URL}source.zip`} download="cutbloom-source.zip">Download source</a>.</p><button className="download-button" type="button" onClick={() => setHelpOpen(false)}>Got it</button></section></div>}
+      {helpOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpDialogRef} tabIndex={-1} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><IconButton label="Close help" className="close-help" onClick={() => setHelpOpen(false)}><X size={19} /></IconButton><span className="modal-icon"><Sparkles size={22} /></span><div className="eyebrow">A LITTLE HELP</div><h2 id="help-title">A cleaner cut, in a few clicks.</h2><ol><li><strong>Upload a photo.</strong> The background is removed automatically.</li><li><strong>Refine the details.</strong> Paint with Erase or Restore, and use Undo if you need it. On a keyboard, focus the canvas, move with arrow keys, and hold Space to paint.</li><li><strong>Make it yours.</strong> Choose a color or your own background image, then optionally trim empty edges or resize your PNG before downloading.</li></ol><div className="help-callout"><LockKeyhole size={18} /><span>{WINDOWS_BUNDLE ? 'Photos stay in your browser. AI model files are included in your Windows download.' : __CUTBLOOM_ONLINE__ ? 'Photos stay in your browser. Photo AI files are downloaded from unpkg.com (which can see your network address); they are checked for integrity.' : 'Photos stay in your browser. Photo AI files are downloaded from the same site on first use.'} Smart auto chooses a mode; choose Logo &amp; text for solid backgrounds, or Photo for other images. Results vary, especially for white-on-white details.</span></div><p>Supports JPG, PNG and WebP up to 20 MB and 12 megapixels. This independent tool uses BiRefNet Lite, IS-Net model assets from IMG.LY, and ONNX Runtime Web under their respective licenses. <a href={`${import.meta.env.BASE_URL}licenses/NOTICE.txt`} target="_blank" rel="noreferrer">License notices</a> · <a href={`${import.meta.env.BASE_URL}source.zip`} download="cutbloom-source.zip">Download source</a>.</p><button className="download-button" type="button" onClick={() => setHelpOpen(false)}>Got it</button></section></div>}
     </div>
   );
 }

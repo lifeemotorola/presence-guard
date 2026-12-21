@@ -1,5 +1,7 @@
 # CutBloom
 
+**by Emmanuel suah**
+
 CutBloom is an independent, browser-based background remover and cutout
 studio. The photo mode uses the BiRefNet Lite model locally; a classic IS-Net
 mode is also available. **Smart auto** chooses between the photo model and a
@@ -59,9 +61,15 @@ workflow tests the extracted package and verifies its checksum manifest.
    Ctrl/Cmd+Shift+Z or Ctrl+Y redoes. To paint with a keyboard, focus the canvas,
    move with the arrow keys, and hold Space or Enter while moving. Hold Shift to
    move farther per keypress.
-3. Choose a transparent, preset, or custom background and **Download PNG**.
-   The PNG keeps the original image dimensions. Canvas export does not preserve
-   original file metadata, and animated images are flattened.
+3. Choose a transparent or colored background, or upload your own background
+   image. Background images stay on your device and are centered to cover the
+   canvas. You can switch back to transparency, reuse the image, or clear it.
+4. Choose an export size and optionally **Trim empty edges** with adjustable
+   padding, then **Download PNG**. The default is the full original size. Trim
+   includes every visible pixel, even faint or disconnected details; padding is
+   limited to the original image bounds. A fully empty cutout keeps the full
+   canvas. Smaller export sizes can soften tiny details. Canvas export does not
+   preserve original file metadata, and animated images are flattened.
 
 The solid-background method keeps disconnected details and works at the full
 image resolution. It can also remove similarly colored parts of the subject;
@@ -70,9 +78,10 @@ indistinguishable from the background. Fine hair, transparent objects,
 low-contrast edges, and complex scenes may need manual cleanup. Adjust
 background tolerance or try another mode; neither method is perfect.
 
-Files are limited to 20 MiB, 12 megapixels, and 6,000 pixels on either side.
-Processing can take time and considerable memory; very large images or the
-photo model can exceed memory on some devices. Work is held in the browser tab:
+Both subject and background image files are limited to 20 MiB, 12 megapixels,
+and 6,000 pixels on either side. Processing can take time and considerable
+memory; very large images or the photo model can exceed memory on some devices.
+Work is held in the browser tab:
 download before refreshing, replacing an edited image, or opening an update.
 
 ## Run locally

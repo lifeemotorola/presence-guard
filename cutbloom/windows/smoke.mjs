@@ -82,8 +82,9 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(address, { waitUntil: 'networkidle' });
   await page.getByText('Sample ready. Try the tools or upload your own image.').waitFor({ timeout: 30000 });
+  assert.ok(await page.getByText('by Emmanuel suah', { exact: true }).isVisible());
   assert.match(await page.locator('.helper-copy').innerText(), /model is included/i);
-  await page.locator('input[type=file]').setInputFiles(join(dirname(executable), 'app', 'sample-photo.png'));
+  await page.getByLabel('Choose an image', { exact: true }).setInputFiles(join(dirname(executable), 'app', 'sample-photo.png'));
   await page.waitForFunction(() => {
     const message = document.querySelector('.feedback');
     return !document.querySelector('.processing-overlay') && message && (message.classList.contains('error') || message.textContent.includes('Background removed.'));
