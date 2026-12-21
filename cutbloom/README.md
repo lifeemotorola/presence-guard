@@ -10,8 +10,7 @@ results on every image.
 
 ## Use the online editor
 
-Once the current website snapshot has been merged and published, open
-[CutBloom online](https://lifeemotorola.github.io/presence-guard/cutbloom-live/).
+Open [CutBloom online](https://lifeemotorola.github.io/presence-guard/cutbloom-live/).
 Published changes appear when the page is opened or refreshed; a running tab
 checks for a new version and offers an **Open update** button. The editor never
 reloads silently: download your PNG before updating because work is kept only
@@ -137,8 +136,10 @@ The browser suite exercises the actual local photo model, graphic details,
 editing, export, accessibility checks, privacy, and subdirectory deployment.
 The online suite checks corrupt-model rejection, real inference, privacy, and
 the safe-update prompt; it serves a local stand-in for the model CDN by
-default. Set `CUTBLOOM_TEST_LIVE_CDN=1` to test the real CDN. Set
-`CHROMIUM_PATH` to use an installed Chromium-compatible browser. Automated
+default. Set `CUTBLOOM_TEST_LIVE_CDN=1` to test the real CDN. After a main
+push, the online workflow waits for Pages and smoke-tests the published site.
+The `workflow_dispatch` option `deployed_only` runs that smoke test manually.
+Set `CHROMIUM_PATH` to use an installed Chromium-compatible browser. Automated
 accessibility checks do not establish full accessibility conformance.
 
 ## License and third-party components

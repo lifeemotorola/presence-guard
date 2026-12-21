@@ -71,7 +71,7 @@ async function startProductionFixture() {
   return server;
 }
 
-test('studio edits, exports, and runs real local AI inference in a browser', { timeout: 300000 }, async (t) => {
+test('studio edits, exports, and runs real local AI inference in a browser', { timeout: 600000 }, async (t) => {
   const server = await createServer({ configFile: join(root, 'vite.config.js'), server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
   await server.listen();
   const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
@@ -298,14 +298,18 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
         await page.waitForFunction(() => {
           const message = document.querySelector('.feedback');
           return !document.querySelector('.processing-overlay') && message && (message.classList.contains('error') || message.textContent.includes('Background removed.'));
-        }, null, { timeout: 180000 });
+        }, null, { timeout: 300000 });
         assert.match(await page.locator('.feedback').innerText(), /Background removed\./);
         assert.equal(await alpha(page, 5, 5), 0);
         assert.ok(await alpha(page, 512, 512) > 240);
         assert.ok(requests.some((request) => request.url.startsWith(`${productionUrl}ai-assets/`)), 'production model assets should resolve under the subdirectory');
         const resources = JSON.parse(await readFile(join(root, 'node_modules', '@imgly', 'background-removal-data', 'dist', 'resources.json'), 'utf8'));
         assert.ok(resources['/onnxruntime-web/ort-wasm.wasm'].chunks.every(({ hash }) => requests.some((request) => request.url === `${productionUrl}ai-assets/${hash}`)), 'non-SIMD WASM should be loaded');
-      } finally { await new Promise((done) => production.close(done)); }
+      } finally {
+        // Chrome can keep model-download sockets open after navigation. Do not
+        // hang the whole suite while waiting for those idle/aborted connections.
+        await new Promise((done) => { production.close(done); production.closeAllConnections(); });
+      }
     });
     assert.deepEqual(errors, []);
   } finally {

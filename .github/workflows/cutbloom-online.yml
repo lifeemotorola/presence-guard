@@ -12,12 +12,17 @@ on:
       - 'cutbloom-live/**'
       - '.github/workflows/cutbloom-online.yml'
   workflow_dispatch:
+    inputs:
+      deployed_only:
+        description: Only run unit tests and the published-site smoke test
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: 'cutbloom-online-${{ github.ref }}'
+  group: 'cutbloom-online-${{ github.event_name }}-${{ github.ref }}'
   cancel-in-progress: true
 
 jobs:
@@ -38,14 +43,25 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - name: Test editor and real AI inference
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.deployed_only }}
         run: |
           CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROMIUM_PATH"
           CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:browser
       - name: Check that the published snapshot matches the source
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.deployed_only }}
         run: npm run check:online
       - name: Test the actual CDN, integrity checks, privacy, and live updates
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.deployed_only }}
         run: |
           CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROMIUM_PATH"
           CUTBLOOM_TEST_LIVE_CDN=1 CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:online
+      - name: Test the published CutBloom website
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        env:
+          CUTBLOOM_WAIT_FOR_DEPLOY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '0' }}
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          CHROMIUM_PATH="$CHROMIUM_PATH" node tests/online/deployed.mjs
