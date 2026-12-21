@@ -88,6 +88,7 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
 
     await t.test('sample, comparison, brush history and zoom work', async () => {
       assert.equal(await page.title(), 'CutBloom — Background remover');
+      assert.ok(await page.getByText('by Emmanuel suah', { exact: true }).isVisible());
       assert.equal(await alpha(page, 5, 5), 0);
       assert.ok(await alpha(page, 512, 512) > 240);
       await page.getByRole('button', { name: 'Original', exact: true }).click();
@@ -156,6 +157,22 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
       png = await downloadPng(page);
       assert.deepEqual([...png.data.subarray(0, 4)], [255, 255, 255, 255]);
       await page.getByRole('button', { name: 'Transparent', exact: true }).click();
+
+      const background = new PNG({ width: 16, height: 8 });
+      for (let index = 0; index < background.data.length; index += 4) background.data.set([18, 132, 209, 255], index);
+      await page.getByLabel('Choose a background image', { exact: true }).setInputFiles({ name: 'blue.png', mimeType: 'image/png', buffer: PNG.sync.write(background) });
+      await page.getByText('Background image added. It stays on this device.').waitFor();
+      assert.ok(await page.locator('.background-preview').isVisible());
+      png = await downloadPng(page);
+      assert.deepEqual([...png.data.subarray(0, 4)], [18, 132, 209, 255], 'the uploaded image appears behind the cutout');
+      await page.getByRole('button', { name: 'Transparent', exact: true }).click();
+      assert.equal(await page.locator('.background-preview').count(), 0);
+      await page.getByRole('button', { name: 'Use background image', exact: true }).click();
+      assert.ok(await page.locator('.background-preview').isVisible(), 'a previous background can be reused');
+      await page.getByLabel('Choose a background image', { exact: true }).setInputFiles({ name: 'bad.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+      assert.match(await page.getByRole('alert').innerText(), /JPG, PNG, or WebP/);
+      assert.ok(await page.locator('.background-preview').isVisible(), 'an invalid replacement does not discard the background');
+      await page.getByRole('button', { name: 'Transparent', exact: true }).click();
     });
 
     await t.test('solid-background designs retain isolated stars and strands, with undoable tolerance', async () => {
@@ -169,7 +186,7 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
         if (x === 140 && y >= 80 && y < 145) color = [35, 35, 35, 255];
         png.data.set(color, offset);
       }
-      await page.locator('input[type=file]').setInputFiles({ name: 'artwork.png', mimeType: 'image/png', buffer: PNG.sync.write(png) });
+      await page.getByLabel('Choose an image', { exact: true }).setInputFiles({ name: 'artwork.png', mimeType: 'image/png', buffer: PNG.sync.write(png) });
       await page.getByText('Background removed. Small design details were kept; check the result and refine if needed.').waitFor({ timeout: 30000 });
       assert.equal(await alpha(page, 5, 5), 0);
       assert.equal(await alpha(page, 40, 75), 255, 'black lettering remains');
@@ -180,6 +197,26 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
       assert.equal(exported.width, 256); assert.equal(exported.height, 256);
       assert.equal(exported.data[3], 0);
       assert.equal(exported.data[(42 * 256 + 187) * 4 + 3], 255);
+
+      // Trim against the cutout, not the selected background. A distant star
+      // and one-pixel strand must remain in the crop at the original size.
+      await page.getByRole('button', { name: 'Use background image', exact: true }).click();
+      await page.getByLabel('Trim empty edges', { exact: true }).check();
+      await page.getByLabel('Trim padding', { exact: true }).fill('0');
+      await assertAccessible(page);
+      exported = await downloadPng(page);
+      assert.equal(exported.width, 160); assert.equal(exported.height, 155);
+      assert.deepEqual([...exported.data.subarray((2 * 160 + 157) * 4, (2 * 160 + 157) * 4 + 4)], [235, 190, 70, 255], 'the detached star survives trimming');
+      assert.deepEqual([...exported.data.subarray((60 * 160 + 110) * 4, (60 * 160 + 110) * 4 + 4)], [35, 35, 35, 255], 'the fine strand survives trimming');
+      await page.getByLabel('Export size', { exact: true }).selectOption('50');
+      exported = await downloadPng(page);
+      assert.equal(exported.width, 80); assert.equal(exported.height, 78);
+      await page.getByLabel('Trim empty edges', { exact: true }).uncheck();
+      await page.getByLabel('Export size', { exact: true }).selectOption('100');
+      await page.getByRole('button', { name: 'Clear background image', exact: true }).click();
+      assert.equal(await page.locator('.background-preview').count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Transparent', exact: true }).getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.getByRole('button', { name: 'Use background image', exact: true }).count(), 0);
 
       await page.getByLabel('Removal mode').selectOption('graphic');
       await page.getByLabel('Background tolerance').fill('40');
@@ -194,6 +231,19 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
       await page.getByRole('button', { name: 'Use sample' }).click();
       await page.getByText('Sample ready. Try the tools or upload your own image.').waitFor();
       await page.getByLabel('Removal mode').selectOption('auto');
+    });
+
+    await t.test('trimming an empty cutout preserves its canvas and reports what happened', async () => {
+      const blank = new PNG({ width: 32, height: 24 });
+      await page.getByLabel('Choose an image', { exact: true }).setInputFiles({ name: 'blank.png', mimeType: 'image/png', buffer: PNG.sync.write(blank) });
+      await page.getByText('This image already has a transparent background. You can refine it or choose another removal mode.').waitFor();
+      await page.getByLabel('Trim empty edges', { exact: true }).check();
+      const result = await downloadPng(page);
+      assert.equal(result.width, 32); assert.equal(result.height, 24); assert.equal(result.data[3], 0);
+      await page.getByText('Your cutout is empty, so the full canvas was exported.').waitFor();
+      await page.getByLabel('Trim empty edges', { exact: true }).uncheck();
+      await page.getByRole('button', { name: 'Use sample' }).click();
+      await page.getByText('Sample ready. Try the tools or upload your own image.').waitFor();
     });
 
     await t.test('processing is accessible and a failed model download can be retried', async () => {
@@ -216,7 +266,7 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
     });
 
     await t.test('upload performs real inference without sending the photo to a server', async () => {
-      await page.locator('input[type=file]').setInputFiles(join(root, 'public', 'sample-photo.png'));
+      await page.getByLabel('Choose an image', { exact: true }).setInputFiles(join(root, 'public', 'sample-photo.png'));
       await page.waitForFunction(() => {
         const message = document.querySelector('.feedback');
         return !document.querySelector('.processing-overlay') && message && (message.classList.contains('error') || message.textContent.includes('Background removed.'));
@@ -230,7 +280,7 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
     });
 
     await t.test('invalid files are rejected and the layout remains usable on mobile', async () => {
-      await page.locator('input[type=file]').setInputFiles({ name: 'bad.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+      await page.getByLabel('Choose an image', { exact: true }).setInputFiles({ name: 'bad.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
       assert.match(await page.getByRole('alert').innerText(), /JPG, PNG, or WebP/);
       await page.setViewportSize({ width: 390, height: 844 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
@@ -289,7 +339,7 @@ test('studio edits, exports, and runs real local AI inference in a browser', { t
         assert.ok(notice.ok());
         await page.route('**/ai-assets/resources.json', (route) => route.abort());
         try {
-          await page.locator('input[type=file]').setInputFiles(join(root, 'public', 'sample-photo.png'));
+          await page.getByLabel('Choose an image', { exact: true }).setInputFiles(join(root, 'public', 'sample-photo.png'));
           await page.getByRole('alert').waitFor({ timeout: 30000 });
           assert.match(await page.getByRole('alert').innerText(), /select Remove background to retry/i);
           assert.equal(await alpha(page, 5, 5), 255, 'the original remains available after failure');

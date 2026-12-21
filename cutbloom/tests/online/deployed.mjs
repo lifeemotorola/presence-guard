@@ -49,6 +49,7 @@ try {
   assert.ok(response?.ok(), 'the online editor should be reachable');
   await page.getByText('Sample ready. Try the tools or upload your own image.').waitFor({ timeout: 60000 });
   assert.match(await page.locator('.file-info-copy').innerText(), /1,024 × 1,024 px/, 'the published sample must load at its real size');
+  if (expectedVersion) assert.ok(await page.getByText('by Emmanuel suah', { exact: true }).isVisible());
   const marker = await page.request.get(`${site}version.json?check=${Date.now()}`);
   assert.ok(marker.ok());
   const version = await marker.json();
@@ -69,7 +70,7 @@ try {
     if (x === 140 && y >= 80 && y < 145) color = [35, 35, 35, 255];
     input.data.set(color, (y * 256 + x) * 4);
   }
-  await page.locator('input[type=file]').setInputFiles({ name: 'synthetic-design.png', mimeType: 'image/png', buffer: PNG.sync.write(input) });
+  await page.getByLabel('Choose an image', { exact: true }).setInputFiles({ name: 'synthetic-design.png', mimeType: 'image/png', buffer: PNG.sync.write(input) });
   await page.getByText('Background removed. Small design details were kept; check the result and refine if needed.').waitFor({ timeout: 60000 });
   const canvas = page.locator('.image-frame canvas');
   const alpha = (x, y) => canvas.evaluate((element, point) => element.getContext('2d').getImageData(point[0], point[1], 1, 1).data[3], [x, y]);
@@ -78,8 +79,24 @@ try {
   assert.equal(await alpha(187, 42), 255, 'separate star remains');
   assert.equal(await alpha(140, 100), 255, 'fine strand remains');
 
+  // On a main push, the marker above confirms this exact version is deployed.
+  // A manual dispatch from another branch may be testing an older live site.
+  if (expectedVersion) {
+    const background = new PNG({ width: 8, height: 8 });
+    for (let index = 0; index < background.data.length; index += 4) background.data.set([18, 132, 209, 255], index);
+    await page.getByLabel('Choose a background image', { exact: true }).setInputFiles({ name: 'background.png', mimeType: 'image/png', buffer: PNG.sync.write(background) });
+    await page.getByText('Background image added. It stays on this device.').waitFor();
+    await page.getByLabel('Trim empty edges', { exact: true }).check();
+    await page.getByLabel('Trim padding', { exact: true }).fill('0');
+    const [designDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download PNG' }).click()]);
+    const design = PNG.sync.read(await readFile(await designDownload.path()));
+    assert.equal(design.width, 160); assert.equal(design.height, 120);
+    assert.deepEqual([...design.data.subarray((2 * 160 + 157) * 4, (2 * 160 + 157) * 4 + 4)], [235, 190, 70, 255]);
+    await page.getByLabel('Trim empty edges', { exact: true }).uncheck();
+    await page.getByRole('button', { name: 'Clear background image', exact: true }).click();
+  }
   await page.getByLabel('Removal mode').selectOption('photo');
-  await page.locator('input[type=file]').setInputFiles(join(root, 'public', 'sample-photo.png'));
+  await page.getByLabel('Choose an image', { exact: true }).setInputFiles(join(root, 'public', 'sample-photo.png'));
   await page.getByText('Background removed. Fine-tune the edges if you like.').waitFor({ timeout: 240000 });
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download PNG' }).click()]);
   const result = PNG.sync.read(await readFile(await download.path()));
