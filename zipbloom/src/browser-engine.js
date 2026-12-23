@@ -66,9 +66,12 @@ export class BrowserArchive {
     catch { opfs = null; }
     if (!opfs && total > MEMORY_LIMIT) throw new Error('This browser needs temporary local storage for selections over 256 MiB. Use the Windows app, select fewer files, or allow browser storage.');
     if (!destination && files.length > 100) throw new Error('Select 100 files or fewer for browser downloads, or choose a destination folder.');
-    let stageName, stage, output, doneBytes = 0, completed = 0;
+    let stageName, stage, output, doneBytes = 0, completed = 0, lastReport = 0;
     const blobs = [], createdOutputEntries = [];
-    const report = (current, phase = 'extracting') => onProgress({ doneBytes, totalBytes: total, completed, count: selected.length, current, phase });
+    const report = (current, phase = 'extracting', force = false) => {
+      const now = Date.now();
+      if (force || now - lastReport >= 100) { lastReport = now; onProgress({ doneBytes, totalBytes: total, completed, count: selected.length, current, phase }); }
+    };
     try {
       if (opfs) {
         stageName = `zipbloom-${randomSuffix()}`;
@@ -93,11 +96,12 @@ export class BrowserArchive {
         }
         completed++; report(row.path);
       }
-      checkAbort(signal);
+      checkAbort(signal); report('', 'extracting', true);
       if (!destination) {
         for (const { row, blob } of blobs) downloadBlob(blob, row.path.split('/').join(' — '));
         return { name: 'Downloads', count: files.length, bytes: total, downloads: true };
       }
+      report('', 'saving', true);
       output = await uniqueFolder(destination, archiveFolderName(this.summary.name));
       const directories = new Map([['', output.handle]]);
       const ensureOutputDirectory = async (parts) => {

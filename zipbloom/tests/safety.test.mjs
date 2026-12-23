@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { analyzeEntries, issueForEntry, assertSelection, archiveFolderName } from '../shared/safety.mjs';
 import { orderVolumes } from '../shared/volumes.mjs';
 
-const item = (filename, props = {}) => ({ filename, directory: filename.endsWith('/'), uncompressedSize: 1, compressedSize: 1, ...props });
+const item = (filename, props = {}) => ({ filename, directory: filename.endsWith('/'), uncompressedSize: filename.endsWith('/') ? 0 : 1, compressedSize: filename.endsWith('/') ? 0 : 1, ...props });
 test('unsafe, absolute, ambiguous, special, and Windows-incompatible names are blocked', () => {
   for (const name of ['../escape', '/absolute', 'C:/drive', 'a/../../evil', 'a\\file', 'a//b', 'a/./b', 'COM1.txt', 'con', 'a/NUL.csv', 'foo:bar', 'folder/file.', 'bad?.txt', 'bad\nfile', 'folder/']) {
     const props = name === 'folder/' ? { uncompressedSize: -1 } : {};
     assert.ok(issueForEntry(item(name, props)), `expected ${JSON.stringify(name)} to be blocked`);
   }
+  assert.ok(issueForEntry(item('dir/', { uncompressedSize: 4 })));
+  assert.ok(issueForEntry(item('dir/', { encrypted: true })));
   assert.ok(issueForEntry(item('link', { symlink: true })));
   assert.ok(issueForEntry(item('fifo', { unixMode: 0o010644 })));
   assert.ok(issueForEntry(item('safe', { rawFilename: Uint8Array.of(65, 10, 66) })));

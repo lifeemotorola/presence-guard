@@ -204,8 +204,11 @@ export class ArchiveSession {
     checkAbort(signal); await this.assertUnchanged();
     const destinationPath = await fs.realpath(destination);
     const stage = await fs.mkdtemp(path.join(destinationPath, '.zipbloom-'));
-    let target = null, listDirectory = null, doneBytes = 0, completedFiles = 0;
-    const report = (pathName = '') => onProgress({ doneBytes, totalBytes: total, completed: completedFiles, count: selected.length, current: pathName });
+    let target = null, listDirectory = null, doneBytes = 0, completedFiles = 0, lastReport = 0;
+    const report = (pathName = '', force = false) => {
+      const now = Date.now();
+      if (force || now - lastReport >= 100) { lastReport = now; onProgress({ doneBytes, totalBytes: total, completed: completedFiles, count: selected.length, current: pathName }); }
+    };
     const rows = this.opened.rows;
     const needs7z = selected.some((row) => !row.directory && (!SUPPORTED.has(row.method) || (this.opened.entries[row.id].rawBitFlag & 0x40)));
     try {
@@ -254,7 +257,7 @@ export class ArchiveSession {
         }
         completedFiles++; report(row.path);
       }
-      checkAbort(signal);
+      checkAbort(signal); report('', true);
       // Publish only after all files have been decoded and checked. The output
       // directory is created exclusively; existing files are never overwritten.
       target = await outputFolder(destinationPath, this.summary.name);

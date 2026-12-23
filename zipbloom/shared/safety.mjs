@@ -22,6 +22,7 @@ export function issueForEntry(entry) {
   for (const size of [entry.uncompressedSize, entry.compressedSize]) {
     if (!Number.isSafeInteger(size) || size < 0) return 'Invalid file size';
   }
+  if (entry.directory && (entry.uncompressedSize !== 0 || entry.encrypted)) return 'Directory contains data or is encrypted';
   return null;
 }
 
