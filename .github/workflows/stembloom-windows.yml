@@ -1,0 +1,96 @@
+name: StemBloom Windows
+run-name: StemBloom · ${{ github.ref_name }}
+
+on:
+  push:
+    paths:
+      - 'stembloom/**'
+      - '.github/workflows/stembloom-windows.yml'
+  pull_request:
+    paths:
+      - 'stembloom/**'
+      - '.github/workflows/stembloom-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stembloom-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Unit, accessibility and real local AI tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: stembloom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: stembloom/package-lock.json
+      - name: Install pinned dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+      - name: Prepare the verified local model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run fetch:model
+      - name: Test logic, WAV and security
+        run: npm test
+      - name: Test the interface and accessibility
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:browser
+      - name: Run real local AI inference and export
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:ai
+
+  windows:
+    name: Build and test the portable Windows app
+    runs-on: windows-latest
+    needs: checks
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: stembloom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: stembloom/package-lock.json
+      - name: Install pinned build tools
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+      - name: Prepare verified model and production bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm run fetch:model
+          npm run build
+      - name: Package Windows x64
+        run: npm run package:win
+      - name: Verify bundled files
+        run: node scripts/check-package.cjs
+      - name: Exercise the real packaged app
+        run: npm run test:desktop
+      - name: Upload the unsigned portable app (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: stembloom-windows-x64
+          path: stembloom/out/StemBloom-win32-x64/
+          if-no-files-found: error
+          compression-level: 4
+          retention-days: 14

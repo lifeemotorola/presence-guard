@@ -1,0 +1,42 @@
+{
+  "name": "stembloom",
+  "productName": "StemBloom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "author": "Emmanuel Suah",
+  "license": "MIT",
+  "description": "Private, on-device music stem separation for Windows.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "prepare:assets": "node scripts/prepare-assets.mjs",
+    "fetch:model": "node --use-system-ca scripts/fetch-model.mjs",
+    "build": "npm run prepare:assets && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "node --test tests/*.test.mjs tests/*.test.cjs",
+    "test:browser": "node --test tests/browser/*.test.mjs",
+    "test:ai": "npm run build && node --test tests/ai/*.test.mjs",
+    "package:win": "node scripts/package-windows.cjs",
+    "test:desktop": "node scripts/smoke-desktop.cjs"
+  },
+  "dependencies": {
+    "@audio/neural-separate": "0.7.1",
+    "@audio/neural-runtime": "0.2.0",
+    "lucide-react": "0.468.0",
+    "onnxruntime-web": "1.30.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
+    "@electron/packager": "20.3.0",
+    "@sparticuz/chromium": "141.0.0",
+    "electron": "45.2.1",
+    "playwright-core": "1.56.1",
+    "vite": "6.4.6"
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  }
+}
