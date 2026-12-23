@@ -87,12 +87,11 @@ ipcMain.handle('stembloom:end-export', (event) => { ensureTrusted(event); export
 function createWindow() {
   const win = new BrowserWindow({
     title: 'StemBloom', width: 1440, height: 960, minWidth: 760, minHeight: 660,
-    backgroundColor: '#0b0f0d', show: false, autoHideMenuBar: true,
+    backgroundColor: '#0b0f0d', show: true, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, devTools: false },
   });
   windowRef = win;
   const contentsId = win.webContents.id;
-  win.once('ready-to-show', () => win.show());
   win.on('closed', () => { exportFolders.delete(contentsId); if (windowRef === win) windowRef = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith(`${ORIGIN}/`)) event.preventDefault(); });

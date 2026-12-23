@@ -34,8 +34,12 @@ const { _electron: electron } = require('playwright-core');
       await page.getByRole('heading', { name: /Every sound has/ }).waitFor({ timeout: 20000 });
     }
     catch (error) {
-      const state = await page.evaluate(() => ({ url: location.href, origin: location.origin, title: document.title, body: document.body?.innerText?.slice(0, 1000), html: document.documentElement.outerHTML.slice(0, 1800) })).catch(() => null);
-      throw new Error(`Windows app did not render. ${JSON.stringify({ state, diagnostics })}`);
+      const state = await page.evaluate(() => {
+        const heading = document.querySelector('h1'), box = heading?.getBoundingClientRect(), style = heading && getComputedStyle(heading);
+        return { url: location.href, origin: location.origin, title: document.title, visibility: document.visibilityState, heading: heading?.innerText, headingBox: box && { width: box.width, height: box.height }, headingStyle: style && { display: style.display, visibility: style.visibility }, body: document.body?.innerText?.slice(0, 1000) };
+      }).catch(() => null);
+      const windowState = await desktop.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; return { visible: win?.isVisible(), minimized: win?.isMinimized() }; }).catch(() => null);
+      throw new Error(`Windows app did not render. ${JSON.stringify({ state, windowState, diagnostics })}`);
     }
     assert.deepEqual(await page.evaluate(() => ({ require: typeof window.require, process: typeof window.process, bridge: typeof window.stemBloom })), { require: 'undefined', process: 'undefined', bridge: 'object' });
     assert.equal(await page.evaluate(async () => { try { await fetch('https://example.com/'); return false; } catch { return true; } }), true, 'network requests must be blocked');
