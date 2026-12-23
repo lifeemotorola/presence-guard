@@ -25,6 +25,7 @@
 !/keybloom
 !/forma-studio
 !/typebloom
+!/stembloom
 !/website
 !/src
 !/tests
@@ -116,3 +117,11 @@
 # Website development dependencies and test output
 /website/node_modules/
 /website/test-results/
+
+# StemBloom's dependencies, generated runtime/model assets and Windows builds
+/stembloom/node_modules/
+/stembloom/dist/
+/stembloom/out/
+/stembloom/test-results/
+/stembloom/public/runtime/
+/stembloom/public/models/*.onnx

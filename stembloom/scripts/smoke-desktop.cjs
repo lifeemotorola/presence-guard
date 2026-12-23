@@ -1,0 +1,54 @@
+/* Real Windows Electron integration: offline model, isolation and WAV export. */
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { _electron: electron } = require('playwright-core');
+
+(async () => {
+  const root = path.resolve(__dirname, '..');
+  const exe = path.resolve(process.env.STEMBLOOM_EXE || path.join(root, 'out', 'StemBloom-win32-x64', 'StemBloom.exe'));
+  if (!fs.existsSync(exe)) throw new Error(`Packaged Windows app is missing: ${exe}`);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'stembloom-smoke-'));
+  let desktop;
+  try {
+    const { encodeWav } = await import(pathToFileURL(path.join(root, 'src', 'audio-utils.js')).href);
+    const n = Math.floor(44100 * 1.25), left = new Float32Array(n), right = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const t = i / 44100; left[i] = 0.2 * Math.sin(2 * Math.PI * 90 * t) + 0.12 * Math.sin(2 * Math.PI * 350 * t); right[i] = left[i] * 0.8; }
+    const input = Buffer.from(encodeWav([left, right]).buffer);
+    // Test that exporting all never overwrites an existing file.
+    fs.writeFileSync(path.join(temp, 'sample-vocals.wav'), 'keep this file');
+    desktop = await electron.launch({ executablePath: exe, timeout: 60000 });
+    const page = await desktop.firstWindow({ timeout: 60000 });
+    const errors = []; page.on('pageerror', (error) => errors.push(error.message));
+    await page.waitForLoadState('domcontentloaded');
+    await page.getByRole('heading', { name: /Every sound has/ }).waitFor();
+    assert.deepEqual(await page.evaluate(() => ({ require: typeof window.require, process: typeof window.process, bridge: typeof window.stemBloom })), { require: 'undefined', process: 'undefined', bridge: 'object' });
+    assert.equal(await page.evaluate(async () => { try { await fetch('https://example.com/'); return false; } catch { return true; } }), true, 'network requests must be blocked');
+    console.log('Secure local origin:', await page.evaluate(() => ({ origin: location.origin, isolated: crossOriginIsolated })));
+    await desktop.evaluate(({ dialog }, destination) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [destination] });
+      dialog.showSaveDialog = async (_window, options) => ({ canceled: false, filePath: require('node:path').join(destination, options.defaultPath) });
+    }, temp);
+    await page.locator('input[type=file]').setInputFiles({ name: 'sample.wav', mimeType: 'audio/wav', buffer: input });
+    await page.getByRole('button', { name: 'Separate track' }).click();
+    await page.getByText('4 TRACKS READY').waitFor({ timeout: 240000 });
+    await page.getByRole('button', { name: 'Export all' }).click();
+    await page.getByText(/Saved all four WAV files/).waitFor({ timeout: 60000 });
+    assert.equal(fs.readFileSync(path.join(temp, 'sample-vocals.wav'), 'utf8'), 'keep this file');
+    const names = ['sample-vocals (1).wav', 'sample-drums.wav', 'sample-bass.wav', 'sample-other.wav'];
+    for (const name of names) {
+      const bytes = fs.readFileSync(path.join(temp, name));
+      assert.equal(bytes.toString('ascii', 0, 4), 'RIFF'); assert.equal(bytes.toString('ascii', 8, 12), 'WAVE');
+      assert.equal(bytes.readUInt16LE(22), 2); assert.equal(bytes.readUInt32LE(24), 44100); assert.equal((bytes.length - 44) / 4, n);
+      assert.ok(bytes.subarray(44).some((sample) => sample !== 0), `${name} must not be silent`);
+    }
+    assert.deepEqual(errors, []);
+    console.log('Packaged Windows app: offline inference, four WAV exports, overwrite protection and renderer isolation passed.');
+  } finally {
+    if (desktop) await desktop.close().catch(() => {});
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  }
+})().catch((error) => { console.error(error); process.exitCode = 1; });
