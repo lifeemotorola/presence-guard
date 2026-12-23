@@ -30,8 +30,9 @@ const { _electron: electron } = require('playwright-core');
     // Exercise the very first launch, not a forced reload that could mask a
     // startup race in the packaged application.
     try {
-      await page.waitForURL('stembloom://app/**', { timeout: 30000 });
-      await page.getByRole('heading', { name: /Every sound has/ }).waitFor({ timeout: 20000 });
+      await page.locator('h1').waitFor({ state: 'visible', timeout: 30000 });
+      assert.match(await page.locator('h1').innerText(), /Every sound has/);
+      assert.match(page.url(), /^stembloom:\/\/app\//);
     }
     catch (error) {
       const state = await page.evaluate(() => {
@@ -39,7 +40,7 @@ const { _electron: electron } = require('playwright-core');
         return { url: location.href, origin: location.origin, title: document.title, visibility: document.visibilityState, heading: heading?.innerText, headingBox: box && { width: box.width, height: box.height }, headingStyle: style && { display: style.display, visibility: style.visibility }, body: document.body?.innerText?.slice(0, 1000) };
       }).catch(() => null);
       const windowState = await desktop.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; return { visible: win?.isVisible(), minimized: win?.isMinimized() }; }).catch(() => null);
-      throw new Error(`Windows app did not render. ${JSON.stringify({ state, windowState, diagnostics })}`);
+      throw new Error(`Windows app did not render: ${error.message}. ${JSON.stringify({ state, windowState, diagnostics })}`);
     }
     assert.deepEqual(await page.evaluate(() => ({ require: typeof window.require, process: typeof window.process, bridge: typeof window.stemBloom })), { require: 'undefined', process: 'undefined', bridge: 'object' });
     assert.equal(await page.evaluate(async () => { try { await fetch('https://example.com/'); return false; } catch { return true; } }), true, 'network requests must be blocked');
