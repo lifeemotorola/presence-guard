@@ -83,14 +83,7 @@ jobs:
       - name: Package Windows x64
         run: npm run package:win
       - name: Verify bundled files
-        shell: pwsh
-        run: |
-          $folder = 'out/StemBloom-win32-x64'
-          foreach ($item in @('StemBloom.exe', 'resources/app.asar', 'START-HERE.txt', 'THIRD-PARTY-NOTICES/XPECTRUM-NOTICES.txt', 'LICENSE', 'LICENSES.chromium.html')) {
-            if (-not (Test-Path (Join-Path $folder $item))) { throw "Missing package file: $item" }
-          }
-          node scripts/check-package.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Packaged app archive did not pass inspection.' }
+        run: node scripts/check-package.cjs
       - name: Exercise the real packaged app
         run: npm run test:desktop
       - name: Upload the unsigned portable app (not a release)

@@ -51,4 +51,11 @@ const { _electron: electron } = require('playwright-core');
     if (desktop) await desktop.close().catch(() => {});
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   }
-})().catch((error) => { console.error(error); process.exitCode = 1; });
+})().catch((error) => {
+  console.error(error);
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const message = String(error.stack || error).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    console.log(`::error title=StemBloom Windows integration failed::${message}`);
+  }
+  process.exitCode = 1;
+});
