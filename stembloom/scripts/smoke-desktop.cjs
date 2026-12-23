@@ -22,9 +22,17 @@ const { _electron: electron } = require('playwright-core');
     fs.writeFileSync(path.join(temp, 'sample-vocals.wav'), 'keep this file');
     desktop = await electron.launch({ executablePath: exe, timeout: 60000 });
     const page = await desktop.firstWindow({ timeout: 60000 });
-    const errors = []; page.on('pageerror', (error) => errors.push(error.message));
-    await page.waitForLoadState('domcontentloaded');
-    await page.getByRole('heading', { name: /Every sound has/ }).waitFor();
+    const errors = [], diagnostics = [];
+    page.on('pageerror', (error) => { errors.push(error.message); diagnostics.push(`pageerror: ${error.message}`); });
+    page.on('console', (message) => { if (message.type() === 'error') diagnostics.push(`console: ${message.text()}`); });
+    page.on('requestfailed', (request) => diagnostics.push(`request failed: ${request.url()} ${request.failure()?.errorText}`));
+    page.on('response', (response) => { if (response.status() >= 400) diagnostics.push(`HTTP ${response.status()}: ${response.url()}`); });
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    try { await page.getByRole('heading', { name: /Every sound has/ }).waitFor({ timeout: 15000 }); }
+    catch (error) {
+      const state = await page.evaluate(() => ({ url: location.href, origin: location.origin, title: document.title, body: document.body?.innerText?.slice(0, 1000), html: document.documentElement.outerHTML.slice(0, 1800) })).catch(() => null);
+      throw new Error(`Windows app did not render. ${JSON.stringify({ state, diagnostics })}`);
+    }
     assert.deepEqual(await page.evaluate(() => ({ require: typeof window.require, process: typeof window.process, bridge: typeof window.stemBloom })), { require: 'undefined', process: 'undefined', bridge: 'object' });
     assert.equal(await page.evaluate(async () => { try { await fetch('https://example.com/'); return false; } catch { return true; } }), true, 'network requests must be blocked');
     console.log('Secure local origin:', await page.evaluate(() => ({ origin: location.origin, isolated: crossOriginIsolated })));
@@ -34,7 +42,10 @@ const { _electron: electron } = require('playwright-core');
     }, temp);
     await page.locator('input[type=file]').setInputFiles({ name: 'sample.wav', mimeType: 'audio/wav', buffer: input });
     await page.getByRole('button', { name: 'Separate track' }).click();
-    await page.getByText('4 TRACKS READY').waitFor({ timeout: 240000 });
+    await Promise.race([
+      page.getByText('4 TRACKS READY').waitFor({ timeout: 240000 }),
+      page.getByRole('alert').waitFor({ timeout: 240000 }).then(async () => { throw new Error(`Separation failed: ${await page.getByRole('alert').innerText()}; ${diagnostics.join(' | ')}`); }),
+    ]);
     await page.getByRole('button', { name: 'Export all' }).click();
     await page.getByText(/Saved all four WAV files/).waitFor({ timeout: 60000 });
     assert.equal(fs.readFileSync(path.join(temp, 'sample-vocals.wav'), 'utf8'), 'keep this file');
