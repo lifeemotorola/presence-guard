@@ -1,0 +1,36 @@
+{
+  "name": "zipbloom",
+  "productName": "ZipBloom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "description": "A private, local ZIP extractor with a calmer workflow.",
+  "author": "Emmanuel Suah",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "node --test tests/safety.test.mjs tests/engine.test.mjs",
+    "test:browser": "node --test tests/browser/ui.test.mjs",
+    "package:win": "node scripts/package-windows.cjs",
+    "test:desktop": "node scripts/smoke-desktop.cjs"
+  },
+  "dependencies": {
+    "7zip-bin-full": "26.5.0",
+    "@zip.js/zip.js": "2.24.0",
+    "lucide-react": "0.468.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
+    "@electron/packager": "20.3.0",
+    "@sparticuz/chromium": "141.0.0",
+    "electron": "45.2.1",
+    "playwright-core": "1.56.1",
+    "vite": "6.4.5"
+  },
+  "engines": { "node": ">=22.15.0" }
+}

@@ -26,6 +26,7 @@
 !/forma-studio
 !/typebloom
 !/stembloom
+!/zipbloom
 !/website
 !/src
 !/tests
@@ -125,3 +126,9 @@
 /stembloom/test-results/
 /stembloom/public/runtime/
 /stembloom/public/models/*.onnx
+
+# ZipBloom dependencies, generated renderer and portable builds
+/zipbloom/node_modules/
+/zipbloom/dist/
+/zipbloom/out/
+/zipbloom/test-results/

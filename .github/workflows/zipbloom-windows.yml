@@ -1,0 +1,88 @@
+name: ZipBloom Windows
+run-name: ZipBloom · ${{ github.ref_name }}
+
+on:
+  push:
+    paths:
+      - 'zipbloom/**'
+      - '.github/workflows/zipbloom-windows.yml'
+  pull_request:
+    paths:
+      - 'zipbloom/**'
+      - '.github/workflows/zipbloom-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zipbloom-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Real ZIP extraction, browser and accessibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: zipbloom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: zipbloom/package-lock.json
+      - name: Install pinned dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+      - name: Test real extraction and safety
+        run: npm test
+      - name: Test browser workflow and accessibility
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:browser
+      - name: Build renderer
+        run: npm run build
+
+  windows:
+    name: Build and test portable Windows x64
+    runs-on: windows-latest
+    needs: checks
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: zipbloom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: zipbloom/package-lock.json
+      - name: Install pinned dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+      - name: Test ZIP extraction on Windows
+        run: npm test
+      - name: Build renderer and package
+        run: |
+          npm run build
+          npm run package:win
+      - name: Verify package contents and hashes
+        run: node scripts/check-package.cjs
+      - name: Exercise the real packaged app
+        run: npm run test:desktop
+      - name: Upload unsigned portable app (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: zipbloom-windows-x64
+          path: zipbloom/out/ZipBloom-win32-x64/
+          if-no-files-found: error
+          compression-level: 4
+          retention-days: 14
