@@ -27,8 +27,12 @@ const { _electron: electron } = require('playwright-core');
     page.on('console', (message) => { if (message.type() === 'error') diagnostics.push(`console: ${message.text()}`); });
     page.on('requestfailed', (request) => diagnostics.push(`request failed: ${request.url()} ${request.failure()?.errorText}`));
     page.on('response', (response) => { if (response.status() >= 400) diagnostics.push(`HTTP ${response.status()}: ${response.url()}`); });
-    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
-    try { await page.getByRole('heading', { name: /Every sound has/ }).waitFor({ timeout: 15000 }); }
+    // Exercise the very first launch, not a forced reload that could mask a
+    // startup race in the packaged application.
+    try {
+      await page.waitForURL('stembloom://app/**', { timeout: 30000 });
+      await page.getByRole('heading', { name: /Every sound has/ }).waitFor({ timeout: 20000 });
+    }
     catch (error) {
       const state = await page.evaluate(() => ({ url: location.href, origin: location.origin, title: document.title, body: document.body?.innerText?.slice(0, 1000), html: document.documentElement.outerHTML.slice(0, 1800) })).catch(() => null);
       throw new Error(`Windows app did not render. ${JSON.stringify({ state, diagnostics })}`);
