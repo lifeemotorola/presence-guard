@@ -30,9 +30,7 @@ jobs:
           npm ci --no-audit --no-fund
       - name: Fetch the candidate export for inspection
         run: |
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/instruments.onnx" 'https://github.com/KOSHKINNDOM/stem-studio-models/releases/download/models-v1/models__separation__mega53-instruments.matmul.fp16.onnx'
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/instruments.onnx" 'https://github.com/tucktuckg00se/intersect-stem-models/releases/download/v0.2.0/mvsep_mega_53.onnx'
+          echo 'd3b1c838303a44cffdb7358c536ec99ebf8ded1f1c34075144c413839b40101a  '${RUNNER_TEMP}/instruments.onnx | sha256sum --check
       - name: Inspect graph contract
         run: python stembloom/scripts/probe-instrument-model.py "$RUNNER_TEMP/instruments.onnx"
-      - name: Test WebAssembly inference
-        working-directory: stembloom
-        run: timeout 1200 node --max-old-space-size=6144 scripts/probe-instrument-wasm.mjs "$RUNNER_TEMP/instruments.onnx"

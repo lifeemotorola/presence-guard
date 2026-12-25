@@ -36,7 +36,11 @@ emit('Instrument model identity', {'sha256': digest(path), 'ir': model.ir_versio
     'inputs': [info(v) for v in graph.input], 'outputs': [info(v) for v in graph.output],
     'metadata': {p.key: p.value for p in model.metadata_props}})
 emit('Instrument model operators', dict(Counter(node.domain + ':' + node.op_type for node in graph.node)))
-emit('Instrument model joins', [{'name': n.name, 'op': n.op_type, 'inputs': list(n.input), 'outputs': list(n.output)}
-    for n in graph.node if n.op_type == 'Concat' and len(n.input) >= 5][-8:])
+producers = {output: n for n in graph.node for output in n.output}
+joins = [n for n in graph.node if n.op_type == 'Concat' and len(n.input) >= 50]
+emit('Instrument mask joins', [{'name': n.name, 'outputs': list(n.output),
+    'inputs': [{'value': v, 'producer': producers[v].name if v in producers else None,
+                'producerInputs': list(producers[v].input) if v in producers else []} for v in n.input]}
+    for n in joins])
 emit('Instrument model tail', [{'name': n.name, 'op': n.op_type, 'inputs': list(n.input), 'outputs': list(n.output)}
-    for n in graph.node[-25:]])
+    for n in graph.node[-30:]])
