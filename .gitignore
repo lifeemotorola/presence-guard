@@ -132,3 +132,6 @@
 /zipbloom/dist/
 /zipbloom/out/
 /zipbloom/test-results/
+
+# Python conversion cache
+/stembloom/scripts/__pycache__/

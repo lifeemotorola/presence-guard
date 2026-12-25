@@ -1,11 +1,14 @@
-/* One clock for the original and four synchronized stem tracks. */
+/* One clock for the original and synchronized stem tracks. */
 import { STEMS } from './audio-utils.js';
+import { INSTRUMENT_STEMS } from './instrument-model.js';
+
+const TRACK_IDS = [...new Set([...STEMS, ...INSTRUMENT_STEMS])];
 
 export class StudioPlayer {
   constructor() {
-    this.context = null; this.gainNodes = {}; this.sources = [];
-    this.buffers = {}; this.levels = { original: 1, vocals: 1, drums: 1, bass: 1, other: 1 };
-    this.muted = { original: false, vocals: false, drums: false, bass: false, other: false };
+    this.context = null; this.gainNodes = {}; this.sources = []; this.trackIds = [];
+    this.buffers = {}; this.levels = Object.fromEntries(['original', ...TRACK_IDS].map((id) => [id, 1]));
+    this.muted = Object.fromEntries(['original', ...TRACK_IDS].map((id) => [id, false]));
     this.master = 0.8; this.mode = 'original'; this.offset = 0; this.startedAt = 0; this.playing = false;
     this.onEnded = () => {};
   }
@@ -14,7 +17,7 @@ export class StudioPlayer {
       const context = new AudioContext({ latencyHint: 'interactive' });
       this.context = context;
       this.masterNode = context.createGain(); this.masterNode.gain.value = this.master; this.masterNode.connect(context.destination);
-      for (const name of ['original', ...STEMS]) {
+      for (const name of ['original', ...TRACK_IDS]) {
         const gain = context.createGain(); gain.connect(this.masterNode); this.gainNodes[name] = gain;
       }
       this.updateGains();
@@ -22,16 +25,22 @@ export class StudioPlayer {
     if (this.context.state !== 'running') await this.context.resume();
   }
   setAudio(original, stems = {}) {
-    this.stop(); this.buffers = { original, ...stems }; this.offset = 0; this.mode = 'original'; this.updateGains();
+    this.stop(); this.trackIds = Object.keys(stems).filter((id) => TRACK_IDS.includes(id));
+    this.buffers = { original, ...Object.fromEntries(this.trackIds.map((id) => [id, stems[id]])) };
+    this.offset = 0; this.mode = 'original'; this.updateGains();
   }
-  setStems(stems) { this.buffers = { ...this.buffers, ...stems }; }
-  setMode(mode) { if (mode === 'original' || (mode === 'stems' && STEMS.every((name) => this.buffers[name]))) { this.mode = mode; this.updateGains(); } }
-  setLevel(name, value) { if (name in this.levels) { this.levels[name] = Math.max(0, Math.min(1, Number(value))); this.updateGains(); } }
+  setStems(stems) {
+    this.trackIds = Object.keys(stems).filter((id) => TRACK_IDS.includes(id));
+    this.buffers = { original: this.buffers.original, ...Object.fromEntries(this.trackIds.map((id) => [id, stems[id]])) };
+    this.updateGains();
+  }
+  setMode(mode) { if (mode === 'original' || (mode === 'stems' && this.trackIds.length > 0 && this.trackIds.every((name) => this.buffers[name]))) { this.mode = mode; this.updateGains(); } }
+  setLevel(name, value) { if (name in this.levels && Number.isFinite(Number(value))) { this.levels[name] = Math.max(0, Math.min(1, Number(value))); this.updateGains(); } }
   setMuted(name, value) { if (name in this.muted) { this.muted[name] = Boolean(value); this.updateGains(); } }
   setMaster(value) { this.master = Math.max(0, Math.min(1, Number(value))); if (this.masterNode) this.masterNode.gain.value = this.master; }
   updateGains() {
     for (const [name, node] of Object.entries(this.gainNodes)) {
-      const active = this.mode === 'original' ? name === 'original' : name !== 'original';
+      const active = this.mode === 'original' ? name === 'original' : this.trackIds.includes(name);
       node.gain.value = active && !this.muted[name] ? this.levels[name] : 0;
     }
   }
@@ -46,7 +55,7 @@ export class StudioPlayer {
     const context = this.context, offset = this.offset;
     this.sources = [];
     const startAt = context.currentTime + 0.025;
-    for (const name of ['original', ...STEMS]) {
+    for (const name of ['original', ...this.trackIds]) {
       if (!this.buffers[name]) continue;
       const source = context.createBufferSource(); source.buffer = this.buffers[name]; source.connect(this.gainNodes[name]);
       if (name === 'original') source.onended = () => {

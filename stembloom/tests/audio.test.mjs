@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkDuration, checkFile, encodeWav, formatSize, formatTime, mixInstrumental, safeBaseName, waveform } from '../src/audio-utils.js';
-import { blockStarts, blendBlock } from '../src/separation-math.js';
+import { blockStarts, blendBlock, fillReflected } from '../src/separation-math.js';
+import { INSTRUMENT_STEMS, lowOutput } from '../src/instrument-model.js';
 import { StudioPlayer } from '../src/player.js';
 
 test('time, size, filenames, and input limits are predictable', () => {
@@ -37,7 +38,8 @@ test('long-song blocks cover all samples and crossfade without doubling', () => 
   assert.deepEqual(blockStarts(30, 30, 4), [0]);
   assert.deepEqual(blockStarts(31, 30, 4), [0, 26]);
   assert.deepEqual(blockStarts(83, 30, 4), [0, 26, 52, 78]);
-  assert.throws(() => blockStarts(50, 30, 15), /Invalid/);
+  assert.deepEqual(blockStarts(50, 30, 15), [0, 15, 30]);
+  assert.throws(() => blockStarts(50, 30, 16), /Invalid/);
   const result = new Float32Array(7);
   blendBlock(result, Float32Array.of(1, 1, 1, 1, 1), 0, 3, true);
   blendBlock(result, Float32Array.of(1, 1, 1, 1, 1), 2, 3);
@@ -71,6 +73,46 @@ test('original and stem sources share a clock; mute, mode, seek and pause work',
     player.context.currentTime = 11.025; assert.ok(Math.abs(player.getTime() - 1) < 1e-6);
     player.pause(); assert.ok(Math.abs(player.offset - 1) < 1e-6); assert.equal(player.sources.length, 0);
     await player.seek(3); await player.play(); assert.ok(player.sources.every((s) => s.args[1] === 3));
+    player.dispose();
+  } finally { globalThis.AudioContext = old; }
+});
+
+
+test('instrument windows pad short audio by reflection and crossfade at 50 percent', () => {
+  const padded = new Float32Array(9);
+  fillReflected(padded, Float32Array.of(0, 1, 2, 3), 1, 3);
+  assert.deepEqual([...padded], [1, 2, 3, 2, 1, 2, 3, 2, 1]);
+  const single = new Float32Array(4); fillReflected(single, Float32Array.of(0.5), 0, 1);
+  assert.deepEqual([...single], [0.5, 0.5, 0.5, 0.5]);
+  assert.throws(() => fillReflected(padded, Float32Array.of(NaN), 0, 1), /invalid samples/);
+  assert.throws(() => fillReflected(padded, Float32Array.of(1), 0, 0), /Invalid/);
+  assert.deepEqual(INSTRUMENT_STEMS, ['drums', 'piano', 'guitar', 'violin', 'flute']);
+});
+
+test('low-output hints never suppress an estimate or claim an instrument was detected', () => {
+  const original = [Float32Array.of(0.5, 0.5)];
+  assert.equal(lowOutput([Float32Array.of(0, 0)], original), true);
+  assert.equal(lowOutput([Float32Array.of(0.05, 0.05)], original), false);
+});
+
+test('the player accepts the five instrument estimates and discards stale tracks', async () => {
+  const old = globalThis.AudioContext;
+  class MockContext {
+    constructor() { this.state = 'running'; this.currentTime = 1; this.destination = {}; }
+    createGain() { return { gain: { value: 0 }, connect() {} }; }
+    createBufferSource() { return { connect() {}, disconnect() {}, start() {}, stop() {} }; }
+    async resume() {} async close() { this.state = 'closed'; }
+  }
+  globalThis.AudioContext = MockContext;
+  try {
+    const player = new StudioPlayer(), audio = { duration: 3 };
+    player.setAudio(audio, Object.fromEntries(INSTRUMENT_STEMS.map((name) => [name, audio])));
+    await player.play(); assert.equal(player.sources.length, 6);
+    player.setMode('stems'); assert.equal(player.gainNodes.flute.gain.value, 1);
+    player.setMuted('violin', true); assert.equal(player.gainNodes.violin.gain.value, 0);
+    player.setAudio(audio, { vocals: audio, drums: audio, bass: audio, other: audio });
+    assert.equal(player.gainNodes.flute.gain.value, 0);
+    assert.equal(player.buffers.flute, undefined);
     player.dispose();
   } finally { globalThis.AudioContext = old; }
 });

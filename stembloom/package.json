@@ -18,7 +18,8 @@
     "test:browser": "node --test tests/browser/*.test.mjs",
     "test:ai": "npm run build && node --test tests/ai/*.test.mjs",
     "package:win": "node scripts/package-windows.cjs",
-    "test:desktop": "node scripts/smoke-desktop.cjs"
+    "test:desktop": "node scripts/smoke-desktop.cjs",
+    "fetch:instruments": "python scripts/fetch-instruments.py"
   },
   "dependencies": {
     "@audio/neural-separate": "0.7.1",

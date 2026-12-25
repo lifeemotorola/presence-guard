@@ -86,8 +86,41 @@ const { _electron: electron } = require('playwright-core');
       assert.equal(bytes.readUInt16LE(22), 2); assert.equal(bytes.readUInt32LE(24), 44100); assert.equal((bytes.length - 44) / 4, n);
       assert.ok(bytes.subarray(44).some((sample) => sample !== 0), `${name} must not be silent`);
     }
+    // Exercise the actual five-head graph in the packaged app, offline. This
+    // checks wiring and exports only, not perceptual separation quality.
+    await page.evaluate(() => {
+      window.confirm = () => true;
+      const radio = [...document.querySelectorAll('input[type=radio]')].find((input) => input.value === 'instruments');
+      radio.click();
+    });
+    await page.evaluate((encoded) => {
+      const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+      const file = new File([bytes], 'instruments.wav', { type: 'audio/wav' });
+      const data = new DataTransfer(); data.items.add(file);
+      const input = document.querySelector('input[type=file]'); input.files = data.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, input.toString('base64'));
+    await waitForText('button', 'Separate track');
+    const enabled = await page.evaluate(() => ![...document.querySelectorAll('button')].find((button) => button.textContent.includes('Separate track')).disabled);
+    assert.equal(enabled, true, 'the packaged instrument model must be available');
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Separate track')).click());
+    try { await waitForText('.stem-status', '5 TRACKS READY', 600000); }
+    catch (error) { throw new Error(`Instrument separation failed: ${error.message}; ${diagnostics.join(' | ')}`); }
+    const names = await page.evaluate(() => [...document.querySelectorAll('.track-name strong')].map((el) => el.textContent));
+    assert.deepEqual(names, ['Drums', 'Piano', 'Guitar', 'Violin', 'Flute']);
+    await page.evaluate(() => document.querySelector('[aria-label="Solo Violin"]').click());
+    await page.evaluate(() => document.querySelector('[aria-label="Play"]').click());
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Export all')).click());
+    await waitForText('[role=status]', 'Saved all five WAV files', 60000);
+    for (const name of ['drums', 'piano', 'guitar', 'violin', 'flute']) {
+      const bytes = fs.readFileSync(path.join(temp, `instruments-${name}.wav`));
+      assert.equal(bytes.toString('ascii', 0, 4), 'RIFF'); assert.equal(bytes.toString('ascii', 8, 12), 'WAVE');
+      assert.equal(bytes.readUInt16LE(22), 2); assert.equal(bytes.readUInt32LE(24), 44100); assert.equal((bytes.length - 44) / 4, n);
+    }
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Separate again')).click());
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Cancel')).click());
+    await waitForText('[role=status]', 'Separation cancelled');
     assert.deepEqual(errors, []);
-    console.log('Packaged Windows app: first-launch display, offline inference, four WAV exports, overwrite protection and renderer isolation passed.');
+    console.log('Packaged Windows app: offline four-stem and five-instrument inference, WAV exports, cancellation, overwrite protection and renderer isolation passed.');
   } finally {
     if (desktop) await desktop.close().catch(() => {});
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });

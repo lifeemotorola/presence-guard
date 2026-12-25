@@ -26,7 +26,7 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: |
-          python -m pip install onnx==1.17.0
+          python -m pip install onnx==1.17.0 soundfile==0.13.1
           npm ci --no-audit --no-fund
       - name: Fetch the candidate export for inspection
         run: |
@@ -34,8 +34,42 @@ jobs:
           echo 'd3b1c838303a44cffdb7358c536ec99ebf8ded1f1c34075144c413839b40101a  '${RUNNER_TEMP}/instruments.onnx | sha256sum --check
       - name: Inspect graph contract
         run: python stembloom/scripts/probe-instrument-model.py "$RUNNER_TEMP/instruments.onnx"
-      - name: Keep only the five requested heads
-        run: python stembloom/scripts/prune-instruments.py "$RUNNER_TEMP/instruments.onnx" "$RUNNER_TEMP/instruments-pruned.onnx"
-      - name: Test WebAssembly inference
+      - name: Prepare and verify five requested heads
         working-directory: stembloom
-        run: timeout 1200 node --max-old-space-size=6144 scripts/probe-instrument-wasm.mjs "$RUNNER_TEMP/instruments-pruned.onnx"
+        env:
+          STEMBLOOM_MEGA_SOURCE: ${{ runner.temp }}/instruments.onnx
+        run: npm run fetch:instruments
+      - name: Create controlled instrument mixture
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixture"
+          base=https://raw.githubusercontent.com/nbrosowsky/tonejs-instruments/622c2f1c32c8cfce4158ddc3eb26e518ddef37e5/samples
+          curl --fail --location --retry 3 "$base/piano/C4.wav" -o "$RUNNER_TEMP/fixture/piano.wav"
+          curl --fail --location --retry 3 "$base/guitar-acoustic/A3.wav" -o "$RUNNER_TEMP/fixture/guitar.wav"
+          curl --fail --location --retry 3 "$base/violin/E4.wav" -o "$RUNNER_TEMP/fixture/violin.wav"
+          curl --fail --location --retry 3 "$base/flute/C5.wav" -o "$RUNNER_TEMP/fixture/flute.wav"
+          python stembloom/scripts/make-instrument-fixture.py "$RUNNER_TEMP/fixture"
+      - name: Test WebAssembly silence and mixture inference
+        working-directory: stembloom
+        run: timeout 1200 node --max-old-space-size=6144 scripts/probe-instrument-wasm.mjs public/models/mega53-five.onnx "$PWD/node_modules/onnxruntime-web/dist" "$RUNNER_TEMP/fixture"
+      - name: Build production renderer with both local models
+        working-directory: stembloom
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm run fetch:model
+          npm run build
+      - name: Exercise production instrument worker and WAV exports
+        working-directory: stembloom
+        env:
+          STEMBLOOM_TEST_INSTRUMENTS: '1'
+          STEMBLOOM_INSTRUMENT_FIXTURE: ${{ runner.temp }}/fixture
+        run: |
+          CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          CHROMIUM_PATH="$CHROMIUM_PATH" node --test tests/ai/instruments.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instrument-fixture-results
+          path: ${{ runner.temp }}/fixture/results/
+          retention-days: 7

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { localAssetPath, validateWav } = require('../desktop/security.cjs');
+const { localAssetPath, validateWav, validateExportCount } = require('../desktop/security.cjs');
 
 test('custom protocol serves only paths below the app directory', () => {
   const root = path.resolve('dist');
@@ -17,4 +17,11 @@ test('export bridge accepts only bounded WAV bytes and safe filenames', () => {
   for (const name of ['../outside.wav', 'C:\\other.wav', 'bad/name.wav', 'bad?.wav', 'other.mp3', '', 'x'.repeat(121) + '.wav']) assert.throws(() => validateWav(name, valid), /filename/);
   assert.throws(() => validateWav('stem.wav', new Uint8Array(44)), /data/);
   assert.throws(() => validateWav('stem.wav', 'not bytes'), /data/);
+});
+
+
+test('bulk export allows only the bounded set of stem counts', () => {
+  assert.equal(validateExportCount(), 4);
+  for (const count of [1, 4, 5]) assert.equal(validateExportCount(count), count);
+  for (const count of [0, 6, -1, 1.5, '5', null, Infinity]) assert.throws(() => validateExportCount(count), /number of WAV/);
 });
