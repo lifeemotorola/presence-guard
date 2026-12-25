@@ -42,6 +42,10 @@ jobs:
           test "$(git hash-object "$RUNNER_TEMP/music/piano.mp3")" = f482eb54b4a58952841d9a026192b55d98a2196f
           curl --fail --location --retry 3 'https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/e1d4a35af045174738183521d858a1b5ce0010fe/freemusicarchive.org/HoliznaCC0%20-%20A%20Little%20Shade.mp3' -o "$RUNNER_TEMP/music/song.mp3"
           test "$(git hash-object "$RUNNER_TEMP/music/song.mp3")" = 085acc0b45029d333d5d6cd582c1f8e7feeb8caa
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/32ff5c210d47dd8d0bbd5e36ba8a02a5e1e00bfa/chosic.com/The_United_States_Army_Old_Guard_Fife_and_Drum_Corps_-_18_-_Boismortiers_Concerto_for_Five_Flutes_No_4_Mvt_II_Allegro(chosic.com).mp3' -o "$RUNNER_TEMP/music/flutes.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/music/flutes.mp3")" = bc71638d8e03656ee97550db8ac28b0800b3556e
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/salu133445/bach-violin-dataset/36d687439af24112722e9f0832dfe2157280883c/bach-violin/audio/emil-telmanyi/emil-telmanyi_bwv1004.mp3' -o "$RUNNER_TEMP/music/violin.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/music/violin.mp3")" = 2484a06e1d5c6e8062b2e43fe0087a7f9faf7516
       - name: Probe actual music without asserting quality
         run: python .github/scripts/stembloom-music-probe.py stembloom/public/models/mega53-five.onnx "$RUNNER_TEMP/music" "$RUNNER_TEMP/music-results"
       - uses: actions/upload-artifact@v4

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diagnostic on a solo-piano performance and a released song, not a benchmark."""
+"""Diagnostic on three instrumental performances and one song, not a benchmark."""
 import json
 import math
 from pathlib import Path
@@ -21,7 +21,10 @@ options.inter_op_num_threads = 1
 options.enable_cpu_mem_arena = False
 options.enable_mem_pattern = False
 session = ort.InferenceSession(str(model), sess_options=options, providers=['CPUExecutionProvider'])
-for label, filename, offset in (('solo-piano', 'piano.mp3', 20), ('song', 'song.mp3', 40)):
+for label, filename, offset in (
+    ('solo-piano', 'piano.mp3', 20), ('solo-violin', 'violin.mp3', 30),
+    ('five-flutes', 'flutes.mp3', 20), ('song', 'song.mp3', 40),
+):
     path = inputs / filename
     info = sf.info(path)
     sound, rate = sf.read(path, start=offset * info.samplerate,
@@ -57,3 +60,22 @@ for label, filename, offset in (('solo-piano', 'piano.mp3', 20), ('song', 'song.
     report = {'inputRms': original_rms, 'seconds': time.perf_counter() - started, 'targets': metrics}
     print(f'::notice title=Music probe {label}::' + json.dumps(report, separators=(',', ':')), flush=True)
     (destination / f'{label}-metrics.json').write_text(json.dumps(report, indent=2))
+
+(destination / 'README.txt').write_text("""Diagnostic clips only; not a representative benchmark.
+
+solo-piano: Kimiko Ishizaka, J.S. Bach, Open Goldberg Variations, Variation 1,
+  20 seconds into the recording, Creative Commons Zero, 2012.
+  https://kimikoishizaka.bandcamp.com/album/j-s-bach-open-goldberg-variations-bwv-988-piano
+solo-violin: Emil Telmanyi, J.S. Bach, Partita BWV 1004, 30 seconds in.
+  Listed as public domain by https://github.com/salu133445/bach-violin-dataset
+five-flutes: United States Army Old Guard Fife and Drum Corps, Boismortier,
+  Concerto for Five Flutes No. 4, Mvt II, 20 seconds in, Public Domain Mark 1.0.
+  https://www.chosic.com/download-audio/24372/
+song: HoliznaCC0, A Little Shade, 40 seconds in, CC0.
+  https://freemusicarchive.org/music/HoliznaCC0/
+
+The excerpts are resampled to 44.1 kHz where needed and truncated to about
+2.97 seconds. Target files are overlapping model estimates, not ground-truth
+stems. Correlation and reconstruction scores for the solo excerpts do not
+measure general separation quality on mixed music.
+""")
