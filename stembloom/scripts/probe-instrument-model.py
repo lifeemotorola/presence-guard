@@ -37,10 +37,8 @@ emit('Instrument model identity', {'sha256': digest(path), 'ir': model.ir_versio
     'metadata': {p.key: p.value for p in model.metadata_props}})
 emit('Instrument model operators', dict(Counter(node.domain + ':' + node.op_type for node in graph.node)))
 producers = {output: n for n in graph.node for output in n.output}
-joins = [n for n in graph.node if n.op_type == 'Concat' and len(n.input) >= 50]
-emit('Instrument mask joins', [{'name': n.name, 'outputs': list(n.output),
-    'inputs': [{'value': v, 'producer': producers[v].name if v in producers else None,
-                'producerInputs': list(producers[v].input) if v in producers else []} for v in n.input]}
-    for n in joins])
-emit('Instrument model tail', [{'name': n.name, 'op': n.op_type, 'inputs': list(n.input), 'outputs': list(n.output)}
-    for n in graph.node[-30:]])
+joins = [n for n in graph.node if n.op_type == 'Concat' and len(n.input) == 53]
+emit('Instrument mask join', [{'name': n.name, 'outputs': list(n.output),
+    'selected': [{'value': n.input[i], 'producer': producers[n.input[i]].name if n.input[i] in producers else None,
+                  'producerInputs': list(producers[n.input[i]].input) if n.input[i] in producers else []}
+                 for i in (15, 33, 20, 48, 17)]} for n in joins])
