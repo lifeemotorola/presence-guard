@@ -1,0 +1,35 @@
+name: StemBloom instrument head parity
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/stembloom-instrument-parity.yml
+      - .github/scripts/stembloom-model-parity.py
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned inference tools
+        run: python -m pip install onnx==1.17.0 onnxruntime==1.22.1 soundfile==0.13.1
+      - name: Fetch the pinned source and prepare the five-head graph
+        working-directory: stembloom
+        run: python scripts/fetch-instruments.py
+      - name: Create the controlled mixture
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixture"
+          base=https://raw.githubusercontent.com/nbrosowsky/tonejs-instruments/622c2f1c32c8cfce4158ddc3eb26e518ddef37e5/samples
+          curl --fail --location --retry 3 "$base/piano/C4.wav" -o "$RUNNER_TEMP/fixture/piano.wav"
+          curl --fail --location --retry 3 "$base/guitar-acoustic/A3.wav" -o "$RUNNER_TEMP/fixture/guitar.wav"
+          curl --fail --location --retry 3 "$base/violin/E4.wav" -o "$RUNNER_TEMP/fixture/violin.wav"
+          curl --fail --location --retry 3 "$base/flute/C5.wav" -o "$RUNNER_TEMP/fixture/flute.wav"
+          python stembloom/scripts/make-instrument-fixture.py "$RUNNER_TEMP/fixture"
+      - name: Compare against the original 53-head output shape
+        run: python .github/scripts/stembloom-model-parity.py stembloom/public/models/mega53-five.onnx "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/reference.onnx"
