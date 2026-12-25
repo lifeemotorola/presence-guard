@@ -191,6 +191,9 @@ export default function App() {
       if (data.type === 'progress') { setProgress(data); setPhase(runMode === 'instruments' ? 'Estimating individual instruments…' : 'Separating your song…'); }
       if (data.type === 'error') { worker.terminate(); workerRef.current = null; setError(`Separation couldn't finish: ${data.message}`); setState('loaded'); setProgress(null); }
       if (data.type === 'complete') {
+        // The worker has transferred its output buffers. Release its model and
+        // WASM memory before copying the results into playback AudioBuffers.
+        worker.terminate(); workerRef.current = null;
         try {
           const buffers = {}, waves = {}, quiet = {};
           const original = Array.from({ length: song.buffer.numberOfChannels }, (_, i) => song.buffer.getChannelData(i));
@@ -201,6 +204,7 @@ export default function App() {
             const buffer = new AudioBuffer({ length: channels[0].length, numberOfChannels: 2, sampleRate: data.sampleRate });
             buffer.copyToChannel(channels[0], 0); buffer.copyToChannel(channels[1], 1);
             buffers[name] = buffer; waves[name] = waveform(channels);
+            data.stems[name] = null;
           }
           player.setAudio(song.buffer, buffers);
           // Instrument estimates overlap and omit the rest of the song. Start on
@@ -209,7 +213,6 @@ export default function App() {
           setStems({ buffers, waves, ids: [...ids], kind: runMode, quiet }); setState('done'); setProgress(null);
           setNotice(runMode === 'classic' ? 'Your four stems are ready to play and export.' : 'Instrument estimates are ready. Solo each one to check what the AI found.');
         } catch (err) { setState('loaded'); setError(`Could not prepare the separated audio: ${err.message}`); }
-        worker.terminate(); workerRef.current = null;
       }
     };
     const left = song.buffer.getChannelData(0).slice();
