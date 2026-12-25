@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install pinned inference tools
-        run: python -m pip install onnx==1.17.0 onnxruntime==1.22.1 soundfile==0.13.1
+        run: python -m pip install onnx==1.17.0 onnxruntime==1.22.1 soundfile==0.13.1 scipy==1.15.2
       - name: Fetch the pinned source and prepare the five-head graph
         working-directory: stembloom
         run: python scripts/fetch-instruments.py
@@ -42,8 +42,6 @@ jobs:
           test "$(git hash-object "$RUNNER_TEMP/music/piano.mp3")" = f482eb54b4a58952841d9a026192b55d98a2196f
           curl --fail --location --retry 3 'https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/e1d4a35af045174738183521d858a1b5ce0010fe/freemusicarchive.org/HoliznaCC0%20-%20A%20Little%20Shade.mp3' -o "$RUNNER_TEMP/music/song.mp3"
           test "$(git hash-object "$RUNNER_TEMP/music/song.mp3")" = 085acc0b45029d333d5d6cd582c1f8e7feeb8caa
-          ffmpeg -v error -nostdin -ss 20 -i "$RUNNER_TEMP/music/piano.mp3" -t 3.1 -ar 44100 -ac 2 -c:a pcm_f32le "$RUNNER_TEMP/music/solo-piano.wav"
-          ffmpeg -v error -nostdin -ss 40 -i "$RUNNER_TEMP/music/song.mp3" -t 3.1 -ar 44100 -ac 2 -c:a pcm_f32le "$RUNNER_TEMP/music/song.wav"
       - name: Probe actual music without asserting quality
         run: python .github/scripts/stembloom-music-probe.py stembloom/public/models/mega53-five.onnx "$RUNNER_TEMP/music" "$RUNNER_TEMP/music-results"
       - uses: actions/upload-artifact@v4

@@ -9,6 +9,7 @@ import time
 import numpy as np
 import onnxruntime as ort
 import soundfile as sf
+from scipy.signal import resample_poly
 
 model, inputs, destination = map(Path, sys.argv[1:4])
 destination.mkdir(parents=True, exist_ok=True)
@@ -20,10 +21,20 @@ options.inter_op_num_threads = 1
 options.enable_cpu_mem_arena = False
 options.enable_mem_pattern = False
 session = ort.InferenceSession(str(model), sess_options=options, providers=['CPUExecutionProvider'])
-for label in ('solo-piano', 'song'):
-    sound, rate = sf.read(inputs / f'{label}.wav', dtype='float32', always_2d=True)
-    if rate != 44100 or sound.shape[1] != 2 or len(sound) < length:
-        raise ValueError(f'Invalid input {label}: {sound.shape} @ {rate}')
+for label, filename, offset in (('solo-piano', 'piano.mp3', 20), ('song', 'song.mp3', 40)):
+    path = inputs / filename
+    info = sf.info(path)
+    sound, rate = sf.read(path, start=offset * info.samplerate,
+                          frames=math.ceil(info.samplerate * (length / 44100 + 0.1)),
+                          dtype='float32', always_2d=True)
+    if sound.shape[1] != 2:
+        raise ValueError(f'Expected stereo input {label}: {sound.shape}')
+    if rate != 44100:
+        divisor = math.gcd(rate, 44100)
+        sound = resample_poly(sound, 44100 // divisor, rate // divisor, axis=0).astype(np.float32)
+    if len(sound) < length:
+        raise ValueError(f'Input {label} was too short: {sound.shape}')
+    rate = 44100
     original = sound[:length, :]
     original_rms = float(np.sqrt(np.mean(original ** 2)))
     if original_rms < 0.0001:
