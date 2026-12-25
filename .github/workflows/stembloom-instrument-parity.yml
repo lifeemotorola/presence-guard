@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/stembloom-instrument-parity.yml
       - .github/scripts/stembloom-model-parity.py
+      - .github/scripts/stembloom-music-probe.py
 permissions:
   contents: read
 jobs:
@@ -33,3 +34,20 @@ jobs:
           python stembloom/scripts/make-instrument-fixture.py "$RUNNER_TEMP/fixture"
       - name: Compare against the original 53-head output shape
         run: python .github/scripts/stembloom-model-parity.py stembloom/public/models/mega53-five.onnx "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/reference.onnx"
+      - name: Fetch public-domain music excerpts
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/music" "$RUNNER_TEMP/music-results"
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/9843531b3bbebb65418db4d36b7e8d8a3b6f2948/chosic.com/Kimiko_Ishizaka_-_02_-_Variatio_1_a_1_Clav(chosic.com).mp3' -o "$RUNNER_TEMP/music/piano.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/music/piano.mp3")" = f482eb54b4a58952841d9a026192b55d98a2196f
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/e1d4a35af045174738183521d858a1b5ce0010fe/freemusicarchive.org/HoliznaCC0%20-%20A%20Little%20Shade.mp3' -o "$RUNNER_TEMP/music/song.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/music/song.mp3")" = 085acc0b45029d333d5d6cd582c1f8e7feeb8caa
+          ffmpeg -v error -nostdin -ss 20 -i "$RUNNER_TEMP/music/piano.mp3" -t 3.1 -ar 44100 -ac 2 -c:a pcm_f32le "$RUNNER_TEMP/music/solo-piano.wav"
+          ffmpeg -v error -nostdin -ss 40 -i "$RUNNER_TEMP/music/song.mp3" -t 3.1 -ar 44100 -ac 2 -c:a pcm_f32le "$RUNNER_TEMP/music/song.wav"
+      - name: Probe actual music without asserting quality
+        run: python .github/scripts/stembloom-music-probe.py stembloom/public/models/mega53-five.onnx "$RUNNER_TEMP/music" "$RUNNER_TEMP/music-results"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instrument-music-probe
+          path: ${{ runner.temp }}/music-results/
+          retention-days: 7
