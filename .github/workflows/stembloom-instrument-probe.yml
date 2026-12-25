@@ -1,0 +1,35 @@
+name: StemBloom instrument model compatibility
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install ONNX and the existing browser runtime
+        working-directory: stembloom
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          python -m pip install onnx==1.17.0
+          npm ci --no-audit --no-fund
+      - name: Fetch the candidate export for inspection
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/instruments.onnx" 'https://github.com/KOSHKINNDOM/stem-studio-models/releases/download/models-v1/models__separation__mega53-instruments.matmul.fp16.onnx'
+      - name: Inspect graph contract
+        run: python stembloom/scripts/probe-instrument-model.py "$RUNNER_TEMP/instruments.onnx"
+      - name: Test WebAssembly inference
+        working-directory: stembloom
+        run: timeout 1200 node --max-old-space-size=6144 scripts/probe-instrument-wasm.mjs "$RUNNER_TEMP/instruments.onnx"
