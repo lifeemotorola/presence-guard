@@ -1,6 +1,9 @@
 name: StemBloom instrument model compatibility
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/stembloom-instrument-probe.yml
 
 permissions:
   contents: read
