@@ -28,6 +28,7 @@ jobs:
         run: |
           python -m pip install onnx==1.17.0 soundfile==0.13.1
           npm ci --no-audit --no-fund
+          npm install --no-save --ignore-scripts --package-lock=false --no-audit --no-fund onnxruntime-node@1.30.0
       - name: Fetch the candidate export for inspection
         run: |
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/instruments.onnx" 'https://github.com/tucktuckg00se/intersect-stem-models/releases/download/v0.2.0/mvsep_mega_53.onnx'
@@ -49,6 +50,9 @@ jobs:
           curl --fail --location --retry 3 "$base/violin/E4.wav" -o "$RUNNER_TEMP/fixture/violin.wav"
           curl --fail --location --retry 3 "$base/flute/C5.wav" -o "$RUNNER_TEMP/fixture/flute.wav"
           python stembloom/scripts/make-instrument-fixture.py "$RUNNER_TEMP/fixture"
+      - name: Compare native CPU and WebAssembly on the same mixture
+        working-directory: stembloom
+        run: node scripts/benchmark-instrument-backends.cjs compare public/models/mega53-five.onnx "$RUNNER_TEMP/fixture"
       - name: Test WebAssembly silence and mixture inference
         working-directory: stembloom
         run: timeout 1200 node --max-old-space-size=6144 scripts/probe-instrument-wasm.mjs public/models/mega53-five.onnx "$PWD/node_modules/onnxruntime-web/dist" "$RUNNER_TEMP/fixture"
