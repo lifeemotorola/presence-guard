@@ -105,6 +105,8 @@ function createWindow() {
   const contentsId = win.webContents.id;
   win.on('closed', () => { nativeInstruments.stop(); exportFolders.delete(contentsId); if (windowRef === win) windowRef = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) nativeInstruments.stop(); });
+  win.webContents.on('render-process-gone', () => nativeInstruments.stop());
   win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith(`${ORIGIN}/`)) event.preventDefault(); });
   win.webContents.on('will-redirect', (event) => event.preventDefault());
   win.loadURL(`${ORIGIN}/index.html`);

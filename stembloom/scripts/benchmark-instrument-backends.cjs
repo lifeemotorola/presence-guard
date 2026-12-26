@@ -89,4 +89,11 @@ async function main() {
     assert.ok(report.maxAbsDifference < 0.002 && report.relativeRmsDifference < 0.01, 'Native and WASM outputs differ beyond tolerance.');
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 }
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+main().catch((error) => {
+  console.error(error);
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const message = String(error.stack || error).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    console.log(`::error title=Instrument backend comparison failed::${message}`);
+  }
+  process.exitCode = 1;
+});

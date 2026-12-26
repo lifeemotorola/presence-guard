@@ -47,6 +47,8 @@ process.parentPort.on('message', async ({ data }) => {
     if (type === 'init') { await initialize(); process.parentPort.postMessage({ id, ok: true }); }
     else if (type === 'run') process.parentPort.postMessage({ id, ok: true, samples: await infer(samples) });
     else throw new Error('Unsupported operation.');
-  } catch { process.parentPort.postMessage({ id, ok: false }); }
-  finally { busy = false; }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 500) : 'Native engine failed.';
+    process.parentPort.postMessage({ id, ok: false, error: message });
+  } finally { busy = false; }
 });

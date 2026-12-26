@@ -21,7 +21,11 @@ class NativeInstrumentService {
       const request = this.pending;
       this.pending = null;
       clearTimeout(request.timer);
-      if (!message.ok) { request.reject(new Error('The faster instrument engine could not complete the request.')); return; }
+      if (!message.ok) {
+        const detail = typeof message.error === 'string' ? message.error.slice(0, 500) : 'Unknown error';
+        console.warn(`Native instrument engine: ${detail}`);
+        request.reject(new Error('The faster instrument engine could not complete the request.')); return;
+      }
       try {
         if (request.type === 'run') validateInstrumentSamples(message.samples, INSTRUMENT_OUTPUT_SAMPLES, false);
         request.resolve(request.type === 'run' ? message.samples : true);
