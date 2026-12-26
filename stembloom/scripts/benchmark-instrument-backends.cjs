@@ -6,6 +6,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const WINDOW = 131072;
 const OUTPUT_LENGTH = 5 * 2 * WINDOW;
@@ -16,7 +17,7 @@ async function run(engine) {
   const ort = engine === 'native' ? require('onnxruntime-node') : require('onnxruntime-web');
   if (engine === 'wasm') {
     ort.env.wasm.numThreads = 2;
-    ort.env.wasm.wasmPaths = `${path.join(root, 'node_modules', 'onnxruntime-web', 'dist').replaceAll('\\', '/')}/`;
+    ort.env.wasm.wasmPaths = pathToFileURL(`${path.join(root, 'node_modules', 'onnxruntime-web', 'dist')}${path.sep}`).href;
   }
   const model = fs.readFileSync(modelPath);
   const input = new Float32Array(2 * WINDOW);
