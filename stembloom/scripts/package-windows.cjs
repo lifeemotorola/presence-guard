@@ -8,6 +8,8 @@ const pkg = require('../package.json');
 (async () => {
   const root = path.resolve(__dirname, '..');
   await fs.access(path.join(root, 'dist', 'models', 'scnet-f192.onnx'));
+  try { await fs.access(path.join(root, 'dist', 'models', 'mega53-five.onnx')); }
+  catch { throw new Error('The instrument model is missing. Run npm run fetch:instruments and rebuild first.'); }
   const output = await packager({
     dir: root, out: path.join(root, 'out'), overwrite: true,
     platform: 'win32', arch: 'x64', name: 'StemBloom', executableName: 'StemBloom',

@@ -3,7 +3,7 @@
 const { app, BrowserWindow, dialog, ipcMain, protocol, session } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { localAssetPath, validateWav } = require('./security.cjs');
+const { localAssetPath, validateWav, validateExportCount } = require('./security.cjs');
 
 const SCHEME = 'stembloom';
 const ORIGIN = 'stembloom://app';
@@ -32,9 +32,12 @@ async function assetResponse(request) {
   const file = localAssetPath(webRoot, request.url);
   if (!file || !['GET', 'HEAD'].includes(request.method)) return new Response('Not found', { status: 404, headers: securityHeaders });
   try {
+    const info = await fs.stat(file);
+    if (!info.isFile()) throw new Error('Not a file');
+    const headers = { ...securityHeaders, 'Content-Type': contentTypes[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': String(info.size), 'Cache-Control': 'no-cache' };
+    if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
     const data = await fs.readFile(file);
-    const headers = { ...securityHeaders, 'Content-Type': contentTypes[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': String(data.length), 'Cache-Control': 'no-cache' };
-    return new Response(request.method === 'HEAD' ? null : data, { status: 200, headers });
+    return new Response(data, { status: 200, headers });
   } catch { return new Response('Not found', { status: 404, headers: securityHeaders }); }
 }
 function isTrusted(event) {
@@ -50,12 +53,13 @@ ipcMain.handle('stembloom:save-wav', async (event, name, bytes) => {
   await fs.writeFile(selected.filePath, data);
   return { saved: true, name: path.basename(selected.filePath) };
 });
-ipcMain.handle('stembloom:choose-folder', async (event) => {
+ipcMain.handle('stembloom:choose-folder', async (event, count) => {
   ensureTrusted(event);
+  const remaining = validateExportCount(count);
   exportFolders.delete(event.sender.id);
-  const selected = await dialog.showOpenDialog(windowRef, { title: 'Choose a folder for your four WAV stems', buttonLabel: 'Save stems here', properties: ['openDirectory', 'createDirectory'] });
+  const selected = await dialog.showOpenDialog(windowRef, { title: 'Choose a folder for your WAV stems', buttonLabel: 'Save stems here', properties: ['openDirectory', 'createDirectory'] });
   if (selected.canceled || !selected.filePaths[0]) return false;
-  exportFolders.set(event.sender.id, { folder: selected.filePaths[0], remaining: 4 });
+  exportFolders.set(event.sender.id, { folder: selected.filePaths[0], remaining });
   return true;
 });
 ipcMain.handle('stembloom:write-export', async (event, name, bytes) => {
@@ -64,7 +68,7 @@ ipcMain.handle('stembloom:write-export', async (event, name, bytes) => {
   if (!state || state.remaining <= 0) throw new Error('Choose an export folder first.');
   if (state.busy) throw new Error('Another export is already in progress.');
   state.busy = true;
-  // Never overwrite an existing file when exporting all four at once.
+  // Never overwrite an existing file during a bulk export.
   for (let index = 0; index < 1000; index++) {
     const candidate = index === 0 ? name : `${name.slice(0, -4)} (${index}).wav`;
     const destination = path.join(state.folder, candidate);

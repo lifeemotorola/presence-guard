@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('stemBloom', Object.freeze({
   saveWav: (filename, bytes) => ipcRenderer.invoke('stembloom:save-wav', filename, bytes),
-  chooseExportFolder: () => ipcRenderer.invoke('stembloom:choose-folder'),
+  chooseExportFolder: (count) => ipcRenderer.invoke('stembloom:choose-folder', count),
   writeExport: (filename, bytes) => ipcRenderer.invoke('stembloom:write-export', filename, bytes),
   endExport: () => ipcRenderer.invoke('stembloom:end-export'),
 }));

@@ -24,15 +24,18 @@ test('studio workflow: import, cancel, mix, export, help, and responsive layout'
     const errors = [], external = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('request', (request) => { if (!request.url().startsWith(url) && !request.url().startsWith('blob:') && !request.url().startsWith('data:')) external.push(request.url()); });
-    // UI tests use a deterministic worker; test:ai exercises real SCNet separately.
+    // UI tests use deterministic workers; real models are exercised separately.
+    await page.route('**/models/mega53-five.onnx', (route) => route.fulfill({ status: 200, headers: { 'content-length': '217553438' }, body: '' }));
     await page.addInitScript(() => {
       window.__workerDelay = 120;
       window.Worker = class {
+        constructor(url) { this.instruments = String(url).includes('instruments.worker'); }
         postMessage({ left, right, sampleRate }) {
           this.timer = setTimeout(() => {
             this.onmessage?.({ data: { type: 'phase', phase: 'Separating your song…' } });
             this.onmessage?.({ data: { type: 'progress', block: 1, totalBlocks: 1, ratio: 0.5 } });
-            const stems = Object.fromEntries(['vocals', 'drums', 'bass', 'other'].map((name, i) => [name, [left.map((v) => v * (i + 1) / 8), right.map((v) => v * (i + 1) / 8)]]));
+            const names = this.instruments ? ['drums', 'piano', 'guitar', 'violin', 'flute'] : ['vocals', 'drums', 'bass', 'other'];
+            const stems = Object.fromEntries(names.map((name, i) => [name, [left.map((v) => v * (i + 1) / 8), right.map((v) => v * (i + 1) / 8)]]));
             this.onmessage?.({ data: { type: 'complete', stems, sampleRate } });
           }, window.__workerDelay);
         }
@@ -80,6 +83,28 @@ test('studio workflow: import, cancel, mix, export, help, and responsive layout'
     await page.getByRole('button', { name: 'Export all' }).click();
     await page.getByText(/Downloads started for all four WAV files/).waitFor();
     assert.deepEqual(all.sort(), ['song-bass.wav', 'song-drums.wav', 'song-other.wav', 'song-vocals.wav']);
+
+    // Switching modes does not relabel existing results; new results use five
+    // independent mixer/export controls and start on the original audio.
+    page.on('dialog', (dialog) => dialog.accept());
+    await page.getByRole('radio', { name: /Instrument focus/i }).check();
+    assert.match(await page.locator('.selection-note').innerText(), /next separation/);
+    assert.equal(await page.getByRole('button', { name: 'Solo Vocals' }).count(), 1);
+    await assertAccessible(page);
+    await page.getByRole('button', { name: 'Separate again' }).click();
+    await page.getByText('5 TRACKS READY').waitFor();
+    for (const name of ['Drums', 'Piano', 'Guitar', 'Violin', 'Flute']) assert.equal(await page.getByRole('button', { name: `Solo ${name}` }).isEnabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Instrumental WAV' }).count(), 0);
+    assert.match(await page.locator('.transport-track').innerText(), /Original audio/);
+    assert.match(await page.locator('.instrument-result-note').innerText(), /not a complete mix/);
+    await page.getByRole('button', { name: 'Solo Violin' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Unsolo Violin' }).getAttribute('aria-pressed'), 'true');
+    const instrumentDownloads = [];
+    page.on('download', (item) => instrumentDownloads.push(item.suggestedFilename()));
+    await page.getByRole('button', { name: 'Export all' }).click();
+    await page.getByText(/Downloads started for all five WAV files/).waitFor();
+    assert.deepEqual(instrumentDownloads.sort(), ['song-drums.wav', 'song-flute.wav', 'song-guitar.wav', 'song-piano.wav', 'song-violin.wav']);
+    await assertAccessible(page);
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
 
     await page.setViewportSize({ width: 375, height: 812 });

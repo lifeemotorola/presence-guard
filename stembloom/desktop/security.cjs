@@ -19,4 +19,8 @@ function validateWav(name, bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < 44 || bytes.byteLength > MAX_WAV_BYTES || String.fromCharCode(...bytes.subarray(0, 4)) !== 'RIFF' || String.fromCharCode(...bytes.subarray(8, 12)) !== 'WAVE') throw new Error('Invalid WAV data.');
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
-module.exports = { localAssetPath, validateWav, MAX_WAV_BYTES };
+function validateExportCount(count = 4) {
+  if (!Number.isSafeInteger(count) || count < 1 || count > 5) throw new Error('Invalid number of WAV files.');
+  return count;
+}
+module.exports = { localAssetPath, validateWav, validateExportCount, MAX_WAV_BYTES };

@@ -1,0 +1,55 @@
+name: StemBloom instrument head parity
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/stembloom-instrument-parity.yml
+      - .github/scripts/stembloom-model-parity.py
+      - .github/scripts/stembloom-music-probe.py
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned inference tools
+        run: python -m pip install onnx==1.17.0 onnxruntime==1.22.1 soundfile==0.13.1 scipy==1.15.2
+      - name: Fetch the pinned source and prepare the five-head graph
+        working-directory: stembloom
+        run: python scripts/fetch-instruments.py
+      - name: Create the controlled mixture
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixture"
+          base=https://raw.githubusercontent.com/nbrosowsky/tonejs-instruments/622c2f1c32c8cfce4158ddc3eb26e518ddef37e5/samples
+          curl --fail --location --retry 3 "$base/piano/C4.wav" -o "$RUNNER_TEMP/fixture/piano.wav"
+          curl --fail --location --retry 3 "$base/guitar-acoustic/A3.wav" -o "$RUNNER_TEMP/fixture/guitar.wav"
+          curl --fail --location --retry 3 "$base/violin/E4.wav" -o "$RUNNER_TEMP/fixture/violin.wav"
+          curl --fail --location --retry 3 "$base/flute/C5.wav" -o "$RUNNER_TEMP/fixture/flute.wav"
+          python stembloom/scripts/make-instrument-fixture.py "$RUNNER_TEMP/fixture"
+      - name: Compare against the original 53-head output shape
+        run: python .github/scripts/stembloom-model-parity.py stembloom/public/models/mega53-five.onnx "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/reference.onnx"
+      - name: Fetch public-domain music excerpts
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/music" "$RUNNER_TEMP/music-results"
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/9843531b3bbebb65418db4d36b7e8d8a3b6f2948/chosic.com/Kimiko_Ishizaka_-_02_-_Variatio_1_a_1_Clav(chosic.com).mp3' -o "$RUNNER_TEMP/music/piano.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/music/piano.mp3")" = f482eb54b4a58952841d9a026192b55d98a2196f
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/e1d4a35af045174738183521d858a1b5ce0010fe/freemusicarchive.org/HoliznaCC0%20-%20A%20Little%20Shade.mp3' -o "$RUNNER_TEMP/music/song.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/music/song.mp3")" = 085acc0b45029d333d5d6cd582c1f8e7feeb8caa
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/32ff5c210d47dd8d0bbd5e36ba8a02a5e1e00bfa/chosic.com/The_United_States_Army_Old_Guard_Fife_and_Drum_Corps_-_18_-_Boismortiers_Concerto_for_Five_Flutes_No_4_Mvt_II_Allegro(chosic.com).mp3' -o "$RUNNER_TEMP/music/flutes.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/music/flutes.mp3")" = bc71638d8e03656ee97550db8ac28b0800b3556e
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/salu133445/bach-violin-dataset/36d687439af24112722e9f0832dfe2157280883c/bach-violin/audio/emil-telmanyi/emil-telmanyi_bwv1004.mp3' -o "$RUNNER_TEMP/music/violin.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/music/violin.mp3")" = 2484a06e1d5c6e8062b2e43fe0087a7f9faf7516
+      - name: Probe actual music without asserting quality
+        run: python .github/scripts/stembloom-music-probe.py stembloom/public/models/mega53-five.onnx "$RUNNER_TEMP/music" "$RUNNER_TEMP/music-results"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instrument-music-probe
+          path: ${{ runner.temp }}/music-results/
+          retention-days: 7
