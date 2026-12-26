@@ -67,4 +67,26 @@ jobs:
 
           ZIP SHA-256: `033b538e51ef11ad50401752ec1a5b025eb709445478d48fca742045daf474a2`
           NOTES
-          gh release create "$TAG" "$RUNNER_TEMP/StemBloom-Windows-x64.zip" --repo "$REPO" --target "$SHA" --prerelease --title 'StemBloom for Windows — experimental preview' --notes-file "$RUNNER_TEMP/notes.txt"
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh api "repos/$REPO/releases/tags/$TAG" | jq -e --arg hash "sha256:$DIGEST" '
+              .draft == false and .prerelease == true and
+              any(.assets[]; .name == "StemBloom-Windows-x64.zip" and .digest == $hash and .size == 312791587)
+            ' > /dev/null
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/StemBloom-Windows-x64.zip" --repo "$REPO" --target "$SHA" --prerelease --title 'StemBloom for Windows — experimental preview' --notes-file "$RUNNER_TEMP/notes.txt"
+          fi
+
+  verify-public:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Verify an anonymous download starts with a ZIP header
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error title=Public download test failed::Anonymous download failed at line $LINENO."' ERR
+          url='https://github.com/lifeemotorola/presence-guard/releases/download/stembloom-windows-preview-82bf636/StemBloom-Windows-x64.zip'
+          code="$(curl --silent --show-error --fail --location --range 0-3 --max-filesize 1024 --output "$RUNNER_TEMP/header.bin" --write-out '%{http_code}' "$url")"
+          test "$code" = 206
+          printf 'PK\003\004' | cmp - "$RUNNER_TEMP/header.bin"
