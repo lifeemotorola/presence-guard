@@ -29,6 +29,10 @@ const emptyControls = () => Object.fromEntries(ALL_TRACK_IDS.map((name) => [name
 const modelURL = () => new URL(`${import.meta.env.BASE_URL}models/scnet-f192.onnx`, document.baseURI).href;
 const instrumentModelURL = () => new URL(`${import.meta.env.BASE_URL}models/mega53-five.onnx`, document.baseURI).href;
 const runtimeURL = () => new URL(`${import.meta.env.BASE_URL}runtime/`, document.baseURI).href;
+const stopInstrumentEngine = () => {
+  try { if (window.stemBloom?.stopInstrumentEngine) Promise.resolve(window.stemBloom.stopInstrumentEngine()).catch(() => {}); }
+  catch { /* The app may already be closing. */ }
+};
 
 function Waveform({ values, className = '' }) {
   return <div className={`waveform ${className}`} aria-hidden="true">{values.map((value, i) => <span key={i} style={{ height: `${Math.max(8, Math.round(value * 100))}%` }} />)}</div>;
@@ -133,7 +137,7 @@ export default function App() {
 
   useEffect(() => {
     player.onEnded = () => { setPlaying(false); setPosition(0); };
-    return () => { workerRef.current?.terminate(); player.dispose(); };
+    return () => { workerRef.current?.terminate(); stopInstrumentEngine(); player.dispose(); };
   }, [player]);
   useEffect(() => {
     if (!playing) return undefined;
@@ -168,7 +172,7 @@ export default function App() {
 
   const chooseFile = () => inputRef.current?.click();
   const cancel = () => {
-    workerRef.current?.terminate(); workerRef.current = null;
+    workerRef.current?.terminate(); workerRef.current = null; stopInstrumentEngine();
     setState(song ? 'loaded' : 'empty'); setProgress(null); setPhase(''); setNotice('Separation cancelled. Your original song is still here.');
   };
   const separateSong = () => {
@@ -184,12 +188,25 @@ export default function App() {
       ? new Worker(new URL('./instruments.worker.js', import.meta.url), { type: 'module' })
       : new Worker(new URL('./separate.worker.js', import.meta.url), { type: 'module' });
     workerRef.current = worker;
-    worker.onerror = () => { if (workerRef.current !== worker) return; worker.terminate(); workerRef.current = null; setError('The AI engine could not start. Try again or reinstall StemBloom.'); setState('loaded'); };
-    worker.onmessage = ({ data }) => {
+    worker.onerror = () => { if (workerRef.current !== worker) return; worker.terminate(); workerRef.current = null; stopInstrumentEngine(); setError('The AI engine could not start. Try again or reinstall StemBloom.'); setState('loaded'); };
+    worker.onmessage = async ({ data }) => {
       if (workerRef.current !== worker) return;
+      if (data.type === 'native-request') {
+        const reply = { type: 'native-response', id: data.id, ok: false };
+        try {
+          if (runMode !== 'instruments' || !window.stemBloom) throw new Error('Native engine unavailable.');
+          if (data.action === 'start') await window.stemBloom.startInstrumentEngine();
+          else if (data.action === 'run') reply.samples = await window.stemBloom.runInstrumentWindow(data.samples);
+          else if (data.action === 'stop') await window.stemBloom.stopInstrumentEngine();
+          else throw new Error('Unknown native request.');
+          reply.ok = true;
+        } catch { /* The worker switches to the compatible local engine. */ }
+        if (workerRef.current === worker) worker.postMessage(reply, reply.samples instanceof Float32Array ? [reply.samples.buffer] : []);
+        return;
+      }
       if (data.type === 'phase') setPhase(data.phase);
       if (data.type === 'progress') { setProgress(data); setPhase(runMode === 'instruments' ? 'Estimating individual instruments…' : 'Separating your song…'); }
-      if (data.type === 'error') { worker.terminate(); workerRef.current = null; setError(`Separation couldn't finish: ${data.message}`); setState('loaded'); setProgress(null); }
+      if (data.type === 'error') { worker.terminate(); workerRef.current = null; stopInstrumentEngine(); setError(`Separation couldn't finish: ${data.message}`); setState('loaded'); setProgress(null); }
       if (data.type === 'complete') {
         // The worker has transferred its output buffers. Release its model and
         // WASM memory before copying the results into playback AudioBuffers.
@@ -211,13 +228,15 @@ export default function App() {
           // the original; the listener can solo a candidate before mixing them.
           if (runMode === 'classic') { player.setMode('stems'); setMode('stems'); } else setMode('original');
           setStems({ buffers, waves, ids: [...ids], kind: runMode, quiet }); setState('done'); setProgress(null);
-          setNotice(runMode === 'classic' ? 'Your four stems are ready to play and export.' : 'Instrument estimates are ready. Solo each one to check what the AI found.');
+          const engineNote = data.engine === 'native' ? ' Native local CPU engine used.' : data.engine === 'wasm-fallback' ? ' Compatible local engine used; it may be slower.' : '';
+          setNotice(runMode === 'classic' ? 'Your four stems are ready to play and export.' : `Instrument estimates are ready.${engineNote} Solo each one to check what the AI found.`);
         } catch (err) { setState('loaded'); setError(`Could not prepare the separated audio: ${err.message}`); }
       }
     };
     const left = song.buffer.getChannelData(0).slice();
     const right = (song.buffer.numberOfChannels > 1 ? song.buffer.getChannelData(1) : song.buffer.getChannelData(0)).slice();
-    worker.postMessage({ left, right, sampleRate: song.buffer.sampleRate, modelURL: runMode === 'instruments' ? instrumentModelURL() : modelURL(), runtimeURL: runtimeURL() }, [left.buffer, right.buffer]);
+    const nativeAvailable = runMode === 'instruments' && ['startInstrumentEngine', 'runInstrumentWindow', 'stopInstrumentEngine'].every((name) => typeof window.stemBloom?.[name] === 'function');
+    worker.postMessage({ left, right, sampleRate: song.buffer.sampleRate, modelURL: runMode === 'instruments' ? instrumentModelURL() : modelURL(), runtimeURL: runtimeURL(), nativeAvailable }, [left.buffer, right.buffer]);
   };
   const togglePlay = async () => {
     if (!song || busy) return;

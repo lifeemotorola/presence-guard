@@ -2,6 +2,17 @@
 'use strict';
 const path = require('node:path');
 const MAX_WAV_BYTES = 120 * 1024 * 1024;
+const INSTRUMENT_WINDOW = 131072;
+const INSTRUMENT_INPUT_SAMPLES = 2 * INSTRUMENT_WINDOW;
+const INSTRUMENT_OUTPUT_SAMPLES = 5 * 2 * INSTRUMENT_WINDOW;
+
+// Only complete, fixed-size model windows can cross the native IPC bridge.
+// Reject a small view into a huge backing buffer as well as non-finite input.
+function validateInstrumentSamples(samples, expectedLength, checkFinite = true) {
+  if (!(samples instanceof Float32Array) || samples.length !== expectedLength || samples.byteOffset !== 0 || samples.buffer.byteLength !== samples.byteLength) throw new Error('Invalid instrument audio window.');
+  if (checkFinite) for (const value of samples) if (!Number.isFinite(value)) throw new Error('Instrument audio contains invalid samples.');
+  return samples;
+}
 function localAssetPath(webRoot, rawURL) {
   let url;
   try { url = new URL(rawURL); } catch { return null; }
@@ -23,4 +34,4 @@ function validateExportCount(count = 4) {
   if (!Number.isSafeInteger(count) || count < 1 || count > 5) throw new Error('Invalid number of WAV files.');
   return count;
 }
-module.exports = { localAssetPath, validateWav, validateExportCount, MAX_WAV_BYTES };
+module.exports = { localAssetPath, validateWav, validateExportCount, validateInstrumentSamples, MAX_WAV_BYTES, INSTRUMENT_WINDOW, INSTRUMENT_INPUT_SAMPLES, INSTRUMENT_OUTPUT_SAMPLES };

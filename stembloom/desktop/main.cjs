@@ -1,15 +1,17 @@
 /* StemBloom local-only Electron host. MIT. */
 'use strict';
-const { app, BrowserWindow, dialog, ipcMain, protocol, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, protocol, session, utilityProcess } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { localAssetPath, validateWav, validateExportCount } = require('./security.cjs');
+const { NativeInstrumentService } = require('./native-service.cjs');
 
 const SCHEME = 'stembloom';
 const ORIGIN = 'stembloom://app';
 const appRoot = path.resolve(__dirname, '..');
 const webRoot = path.join(appRoot, 'dist');
 const exportFolders = new Map();
+const nativeInstruments = new NativeInstrumentService((...args) => utilityProcess.fork(...args), path.join(__dirname, 'native-instruments.cjs'));
 let windowRef;
 
 // The custom secure, standard origin lets the app load worker modules and WASM
@@ -44,6 +46,11 @@ function isTrusted(event) {
   return Boolean(windowRef && !windowRef.isDestroyed() && event.sender === windowRef.webContents && event.senderFrame === windowRef.webContents.mainFrame && event.senderFrame.url.startsWith(`${ORIGIN}/`));
 }
 function ensureTrusted(event) { if (!isTrusted(event)) throw new Error('Untrusted window.'); }
+// The renderer may only start, stop, or submit one fixed-size audio window;
+// it cannot select paths, commands, models, or execution providers.
+ipcMain.handle('stembloom:instrument-start', (event) => { ensureTrusted(event); return nativeInstruments.start(); });
+ipcMain.handle('stembloom:instrument-run', (event, samples) => { ensureTrusted(event); return nativeInstruments.run(samples); });
+ipcMain.handle('stembloom:instrument-stop', (event) => { ensureTrusted(event); nativeInstruments.stop(); return true; });
 ipcMain.handle('stembloom:save-wav', async (event, name, bytes) => {
   ensureTrusted(event);
   const data = validateWav(name, bytes);
@@ -96,7 +103,7 @@ function createWindow() {
   });
   windowRef = win;
   const contentsId = win.webContents.id;
-  win.on('closed', () => { exportFolders.delete(contentsId); if (windowRef === win) windowRef = null; });
+  win.on('closed', () => { nativeInstruments.stop(); exportFolders.delete(contentsId); if (windowRef === win) windowRef = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith(`${ORIGIN}/`)) event.preventDefault(); });
   win.webContents.on('will-redirect', (event) => event.preventDefault());

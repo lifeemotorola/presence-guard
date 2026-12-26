@@ -113,3 +113,43 @@ test('studio workflow: import, cancel, mix, export, help, and responsive layout'
     await assertAccessible(page);
   } finally { await browser.close(); await server.close(); }
 });
+
+test('instrument worker uses the bounded native bridge and stops it on cancel', { timeout: 120000 }, async () => {
+  const { server, url } = await startTestServer(); const browser = await chromium.launch(await browserOptions());
+  try {
+    const page = await browser.newPage(); const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route('**/models/mega53-five.onnx', (route) => route.fulfill({ status: 200, headers: { 'content-length': '217553438' }, body: '' }));
+    await page.addInitScript(() => {
+      window.__nativeCalls = [];
+      window.__holdNative = false;
+      window.stemBloom = {
+        async startInstrumentEngine() { window.__nativeCalls.push('start'); return true; },
+        async runInstrumentWindow(samples) {
+          window.__nativeCalls.push(`run:${samples.length}`);
+          if (window.__holdNative) return new Promise(() => {});
+          const output = new Float32Array(5 * samples.length);
+          for (let track = 0; track < 5; track++) for (let i = 0; i < samples.length; i++) output[track * samples.length + i] = samples[i] * (track + 1) / 10;
+          return output;
+        },
+        async stopInstrumentEngine() { window.__nativeCalls.push('stop'); return true; },
+      };
+    });
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.getByRole('radio', { name: /Instrument focus/i }).check();
+    await page.locator('input[type=file]').setInputFiles({ name: 'short.wav', mimeType: 'audio/wav', buffer: testWav() });
+    await page.getByRole('button', { name: 'Separate track' }).click();
+    try { await page.getByText('5 TRACKS READY').waitFor(); }
+    catch (error) { throw new Error(`${error.message}; alert=${await page.locator('[role=alert]').allTextContents()}; status=${await page.locator('[role=status]').allTextContents()}; calls=${JSON.stringify(await page.evaluate(() => window.__nativeCalls))}; errors=${errors.join(' | ')}`); }
+    assert.match(await page.getByRole('status').innerText(), /Native local CPU engine used/);
+    assert.deepEqual(await page.evaluate(() => window.__nativeCalls), ['start', 'run:262144', 'stop']);
+    page.on('dialog', (dialog) => dialog.accept());
+    await page.evaluate(() => { window.__holdNative = true; });
+    await page.getByRole('button', { name: 'Separate again' }).click();
+    await page.waitForFunction(() => window.__nativeCalls.filter((name) => name.startsWith('run:')).length === 2);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.match(await page.getByRole('status').innerText(), /cancelled/i);
+    assert.deepEqual(await page.evaluate(() => window.__nativeCalls.slice(-3)), ['start', 'run:262144', 'stop']);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); await server.close(); }
+});

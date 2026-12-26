@@ -86,6 +86,8 @@ jobs:
           npm run fetch:model
           npm run fetch:instruments
           npm run build
+      - name: Compare native CPU and WASM instrument outputs
+        run: node scripts/benchmark-instrument-backends.cjs compare public/models/mega53-five.onnx synthetic
       - name: Package Windows x64
         run: npm run package:win
       - name: Verify bundled files

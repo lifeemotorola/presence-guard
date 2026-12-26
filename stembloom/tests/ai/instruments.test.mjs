@@ -37,6 +37,15 @@ test('production instrument worker runs offline and exports five estimates', {
     const page = await browser.newPage({ acceptDownloads: true }), external = [], errors = [];
     page.on('request', (request) => { if (!request.url().startsWith(url) && !request.url().startsWith('blob:') && !request.url().startsWith('data:')) external.push(request.url()); });
     page.on('pageerror', (error) => errors.push(error.message));
+    // A missing/broken native engine must fall back to the verified WASM model.
+    await page.addInitScript(() => {
+      window.__nativeStarts = 0;
+      window.stemBloom = {
+        async startInstrumentEngine() { window.__nativeStarts++; throw new Error('Simulated native startup failure'); },
+        async runInstrumentWindow() { throw new Error('Native engine must not be used'); },
+        async stopInstrumentEngine() { return true; },
+      };
+    });
     await page.goto(url, { waitUntil: 'networkidle' });
     assert.equal(await page.evaluate(() => crossOriginIsolated), true);
     await page.getByRole('radio', { name: /Instrument focus/i }).check();
@@ -48,6 +57,8 @@ test('production instrument worker runs offline and exports five estimates', {
     const completion = page.getByText('5 TRACKS READY');
     try { await completion.waitFor({ timeout: 540000 }); }
     catch (error) { throw new Error(`${error.message}; UI error: ${await page.locator('[role=alert]').allTextContents()}`); }
+    assert.equal(await page.evaluate(() => window.__nativeStarts), 1);
+    assert.match(await page.getByRole('status').innerText(), /Compatible local engine used/);
     assert.match(await page.locator('.transport-track').innerText(), /Original audio/);
     const metrics = [];
     for (const name of ['Drums', 'Piano', 'Guitar', 'Violin', 'Flute']) {

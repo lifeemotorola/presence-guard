@@ -13,6 +13,9 @@ const wasmOnly = () => ({
 export default defineConfig({
   base: './',
   plugins: [wasmOnly()],
+  // Pre-bundle worker dependencies before the first separation, rather than
+  // reloading the page when Vite discovers them during a running job.
+  optimizeDeps: { include: ['@audio/neural-runtime', '@audio/neural-separate'] },
   resolve: { conditions: ['onnxruntime-web-use-extern-wasm'] },
   worker: { format: 'es', plugins: () => [wasmOnly()] },
   server: { host: '0.0.0.0', allowedHosts: true },

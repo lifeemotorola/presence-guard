@@ -16,17 +16,25 @@ async function run(engine) {
   const ort = engine === 'native' ? require('onnxruntime-node') : require('onnxruntime-web');
   if (engine === 'wasm') {
     ort.env.wasm.numThreads = 2;
-    ort.env.wasm.wasmPaths = `${path.join(root, 'node_modules', 'onnxruntime-web', 'dist')}${path.sep}`;
+    ort.env.wasm.wasmPaths = `${path.join(root, 'node_modules', 'onnxruntime-web', 'dist').replaceAll('\\', '/')}/`;
   }
   const model = fs.readFileSync(modelPath);
   const input = new Float32Array(2 * WINDOW);
-  for (const name of ['piano', 'guitar', 'violin', 'flute']) {
-    const bytes = fs.readFileSync(path.join(fixturePath, `${name}.f32`));
-    assert.equal(bytes.length, WINDOW * 4);
+  if (fixturePath === 'synthetic') {
     for (let i = 0; i < WINDOW; i++) {
-      const sample = bytes.readFloatLE(i * 4);
-      input[i] += sample;
-      input[WINDOW + i] += sample;
+      const t = i / 44100;
+      input[i] = 0.14 * Math.sin(2 * Math.PI * 220 * t) + 0.07 * Math.sin(2 * Math.PI * 440 * t);
+      input[WINDOW + i] = input[i] * 0.85;
+    }
+  } else {
+    for (const name of ['piano', 'guitar', 'violin', 'flute']) {
+      const bytes = fs.readFileSync(path.join(fixturePath, `${name}.f32`));
+      assert.equal(bytes.length, WINDOW * 4);
+      for (let i = 0; i < WINDOW; i++) {
+        const sample = bytes.readFloatLE(i * 4);
+        input[i] += sample;
+        input[WINDOW + i] += sample;
+      }
     }
   }
   const options = {
@@ -49,7 +57,7 @@ async function run(engine) {
     for (const value of output.data) assert.ok(Number.isFinite(value), 'non-finite model output');
   }
   fs.writeFileSync(outputPath, Buffer.from(output.data.buffer, output.data.byteOffset, output.data.byteLength));
-  const report = { engine, initSeconds, inferenceSeconds: times, rssBytes: process.memoryUsage().rss };
+  const report = { engine, initSeconds, inferenceSeconds: times, rssBytes: process.memoryUsage().rss, inputs: session.inputMetadata, outputs: session.outputMetadata };
   await session.release();
   console.log(JSON.stringify(report));
 }

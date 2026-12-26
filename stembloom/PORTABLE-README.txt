@@ -9,8 +9,9 @@ warning; a checksum identifies a file but does not establish its publisher.
 1. Choose a song (MP3, WAV, FLAC, or another format Windows/Electron can
    decode). This version accepts up to 10 minutes and 80 MB per file.
 2. Choose Four-stem mix or experimental Instrument focus, then select Separate
-   track. Processing uses your CPU; instrument focus can be much slower and
-   needs substantial memory. Keep the app open. You can cancel while it works.
+   track. Processing uses your CPU. Instrument focus uses a native local engine
+   when available and falls back to a compatible engine if needed; it can still
+   be slow and needs substantial memory. Keep the app open; you can cancel.
 3. Play, mute, solo or export the results as 44.1 kHz, 16-bit WAV files.
    Mixer settings do not affect exports. Instrumental WAV is available for
    the four-stem mix and combines drums, bass, and other.

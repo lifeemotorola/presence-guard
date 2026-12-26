@@ -102,9 +102,12 @@ const { _electron: electron } = require('playwright-core');
     await waitForText('button', 'Separate track');
     const enabled = await page.evaluate(() => ![...document.querySelectorAll('button')].find((button) => button.textContent.includes('Separate track')).disabled);
     assert.equal(enabled, true, 'the packaged instrument model must be available');
+    const instrumentStarted = Date.now();
     await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Separate track')).click());
     try { await waitForText('.stem-status', '5 TRACKS READY', 600000); }
     catch (error) { throw new Error(`Instrument separation failed: ${error.message}; ${diagnostics.join(' | ')}`); }
+    await waitForText('[role=status]', 'Native local CPU engine used');
+    console.log(`Packaged native instrument separation took ${((Date.now() - instrumentStarted) / 1000).toFixed(2)} seconds including startup.`);
     const names = await page.evaluate(() => [...document.querySelectorAll('.track-name strong')].map((el) => el.textContent));
     assert.deepEqual(names, ['Drums', 'Piano', 'Guitar', 'Violin', 'Flute']);
     await page.evaluate(() => document.querySelector('[aria-label="Solo Violin"]').click());
@@ -117,6 +120,7 @@ const { _electron: electron } = require('playwright-core');
       assert.equal(bytes.readUInt16LE(22), 2); assert.equal(bytes.readUInt32LE(24), 44100); assert.equal((bytes.length - 44) / 4, n);
     }
     await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Separate again')).click());
+    await waitForText('.progress-area', 'Estimating individual instruments', 180000);
     await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Cancel')).click());
     await waitForText('[role=status]', 'Separation cancelled');
     assert.deepEqual(errors, []);
