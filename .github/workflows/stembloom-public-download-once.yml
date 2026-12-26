@@ -1,0 +1,70 @@
+# One-time, user-approved publication of the exact tested Windows artifact.
+name: Publish StemBloom Windows preview download
+on:
+  push:
+    branches: ['arena/b6cad379-presence-guard']
+    paths: ['.github/workflows/stembloom-public-download-once.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'lifeemotorola/presence-guard'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: '82bf6360d7abcf245a875d47e4b183b608eee92a'
+      DIGEST: '033b538e51ef11ad50401752ec1a5b025eb709445478d48fca742045daf474a2'
+      TAG: 'stembloom-windows-preview-82bf636'
+    steps:
+      - name: Verify the completed build and download its exact ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error title=StemBloom publication failed::Download or verification failed at line $LINENO."' ERR
+          gh api "repos/$REPO/actions/runs/51925731607" > "$RUNNER_TEMP/run.json"
+          jq -e --arg sha "$SHA" --arg repo "$REPO" '
+            .status == "completed" and .conclusion == "success" and .event == "push" and
+            .head_sha == $sha and .head_branch == "arena/b6cad379-presence-guard" and
+            .head_repository.full_name == $repo
+          ' "$RUNNER_TEMP/run.json" > /dev/null
+          gh api "repos/$REPO/actions/runs/51925731607/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          jq -e --arg hash "sha256:$DIGEST" '
+            [.artifacts[] | select(.id == 17903244370 and .name == "stembloom-windows-x64" and
+              .expired == false and .digest == $hash and .size_in_bytes == 312791587)] | length == 1
+          ' "$RUNNER_TEMP/artifacts.json" > /dev/null
+          gh api "repos/$REPO/actions/artifacts/17903244370/zip" > "$RUNNER_TEMP/StemBloom-Windows-x64.zip"
+          echo "$DIGEST  $RUNNER_TEMP/StemBloom-Windows-x64.zip" | sha256sum --check
+      - name: Publish the unsigned preview release
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error title=StemBloom publication failed::Release creation failed at line $LINENO."' ERR
+          cat > "$RUNNER_TEMP/notes.txt" <<'NOTES'
+          ## StemBloom for Windows (experimental preview)
+
+          Download the Windows x64 ZIP, extract it completely, and open `StemBloom.exe`.
+          This portable build is **unsigned** and Windows may show a warning. No account
+          or internet connection is required to use it after downloading.
+
+          Instrument Focus is experimental: it estimates drums, piano, guitar, violin,
+          and flute, but may miss parts or include sound from other instruments. These
+          estimates overlap and are not reliable instrument-presence detection or a
+          complete reconstruction. The native CPU engine can be faster, but actual
+          performance and memory use vary by computer.
+
+          The model author released the weights under MIT while noting that rights to
+          all training audio have not been independently resolved. Review the included
+          third-party notices before commercial use or further redistribution.
+
+          Tested Windows workflow: https://github.com/lifeemotorola/presence-guard/actions/runs/51925731607
+
+          Source commit: `82bf6360d7abcf245a875d47e4b183b608eee92a`
+
+          ZIP SHA-256: `033b538e51ef11ad50401752ec1a5b025eb709445478d48fca742045daf474a2`
+          NOTES
+          gh release create "$TAG" "$RUNNER_TEMP/StemBloom-Windows-x64.zip" --repo "$REPO" --target "$SHA" --prerelease --title 'StemBloom for Windows — experimental preview' --notes-file "$RUNNER_TEMP/notes.txt"
